@@ -372,17 +372,16 @@ const UpdateItemModal = ({
   }, [selectedUpdateItem?.id]);
 
   useEffect(() => {
-    if (!isOpen || mode !== "update" || !updateTracksUnits || (!updateInner && updateData.action !== "add")) {
+    if (!isOpen || mode !== "update" || !updateTracksUnits || updateInner || updateData.action !== "add") {
       return;
     }
     const typed = parseInt(updateData.quantity, 10);
-    if (!updateInner && (!typed || typed < 1)) {
+    if (!typed || typed < 1) {
       return;
     }
-    const count = updateInner ? 1 : typed;
     const base = selectedUpdateItem?.code_prefix || "";
     setNewPieces((prev) =>
-      Array.from({ length: count }, (_, index) => ({
+      Array.from({ length: typed }, (_, index) => ({
         prefix: prev[index]?.prefix ?? base,
         name: prev[index]?.name || "",
         quantity: prev[index]?.quantity || "",
@@ -672,38 +671,44 @@ const UpdateItemModal = ({
             }
             if (next !== savedQuantities[piece.id]) contents.push({ id: piece.id, quantity: next });
           }
-          const box = newPieces[0];
-          const boxName = (box?.name || "").trim();
-          const boxRaw = String(box?.quantity ?? "").trim();
-          const wantsBox = Boolean(boxName || boxRaw);
-          if (!wantsBox && !contents.length && !renames.length) {
-            setError("Cambiá la cantidad de un código o completá la caja nueva");
-            setIsLoading(false);
-            return;
-          }
-          const inside = parseInt(boxRaw, 10);
-          if (wantsBox && (prefixProblem(box?.prefix) || !boxName || !inside || inside < 1)) {
-            setError(prefixProblem(box?.prefix) || "La caja nueva necesita tipo, nombre y cuántos hay adentro");
-            setIsLoading(false);
-            return;
-          }
-          const updated = await updateItem(updateData.item_id, {
-            quantity: wantsBox ? inside : 0,
-            action: "add",
-            ...(wantsBox ? { piece_names: [{
+          const boxes = [];
+          for (const box of newPieces) {
+            const boxName = (box?.name || "").trim();
+            const boxRaw = String(box?.quantity ?? "").trim();
+            const boxPrefix = (box?.prefix || "").trim();
+            if (!boxName && !boxRaw && !boxPrefix) continue;
+            const inside = parseInt(boxRaw, 10);
+            const typeProblem = prefixProblem(box?.prefix);
+            if (typeProblem || !boxName || !inside || inside < 1) {
+              setError(typeProblem || "Cada código nuevo necesita tipo, nombre y cuántos hay adentro");
+              setIsLoading(false);
+              return;
+            }
+            boxes.push({
               prefix: cleanPrefix(box.prefix),
               name: boxName,
               quantity: inside,
-            }] } : {}),
+            });
+          }
+          if (!boxes.length && !contents.length && !renames.length) {
+            setError("Cambiá la cantidad de un código o agregá al menos uno nuevo");
+            setIsLoading(false);
+            return;
+          }
+          const totalInside = boxes.reduce((sum, box) => sum + box.quantity, 0);
+          const updated = await updateItem(updateData.item_id, {
+            quantity: boxes.length ? totalInside : 0,
+            action: "add",
+            ...(boxes.length ? { piece_names: boxes } : {}),
             ...(contents.length ? { contents } : {}),
             ...(renames.length ? { renames } : {}),
           });
           refreshItems?.();
           setStockRevision((value) => value + 1);
-          if (wantsBox) {
+          if (boxes.length) {
             setCreatedLabels({
               name: selectedUpdateItem?.name || "Artículo",
-              codes: updated?.codes?.length ? updated.codes : newPieceCodes.slice(0, 1),
+              codes: updated?.codes?.length ? updated.codes : newPieceCodes.slice(0, boxes.length),
               category: selectedUpdateItem?.category || "",
             });
             return;
@@ -1403,50 +1408,99 @@ const UpdateItemModal = ({
                         </div>
                       )}
                       <div className="mb-3">
-                        <label className="form-label fw-bold">Otra caja</label>
-                        <div className="row g-2 mb-2">
-                          <div className="col-4">
-                            <input
-                              className="form-control"
-                              aria-label="Tipo"
-                              placeholder="Tipo"
-                              maxLength={12}
-                              value={newPieces[0]?.prefix || ""}
-                              onChange={(e) =>
-                                setNewPieces((prev) => {
-                                  const current = prev[0] || { prefix: "", name: "", quantity: "" };
-                                  return [{ ...current, prefix: e.target.value.toUpperCase() }];
-                                })
-                              }
-                            />
-                            <CodePreview prefix={newPieces[0]?.prefix} code={newPieceCodes[0]} />
-                          </div>
-                          <div className="col-8">
-                            <input
-                              className="form-control"
-                              placeholder="Nombre"
-                              value={newPieces[0]?.name || ""}
-                              onChange={(e) =>
-                                setNewPieces((prev) => {
-                                  const current = prev[0] || { prefix: "", name: "", quantity: "" };
-                                  return [{ ...current, name: e.target.value }];
-                                })
-                              }
-                            />
-                          </div>
+                        <div className="d-flex justify-content-between align-items-center mb-2">
+                          <label className="form-label fw-bold mb-0">Códigos nuevos</label>
+                          <button
+                            type="button"
+                            className="btn btn-outline-primary btn-sm"
+                            onClick={() =>
+                              setNewPieces((prev) => [
+                                ...prev,
+                                {
+                                  prefix: selectedUpdateItem?.code_prefix || "",
+                                  name: "",
+                                  quantity: "",
+                                },
+                              ])
+                            }
+                          >
+                            Agregar código
+                          </button>
                         </div>
-                        <label className="form-label">{selectedUpdateItem?.unit === "metro" ? "Cuántos metros hay" : "Cuántos hay adentro"}</label>
-                        <NumberInput
-                          min="1"
-                          className="form-control"
-                          value={newPieces[0]?.quantity || ""}
-                          onChange={(e) =>
-                            setNewPieces((prev) => {
-                              const current = prev[0] || { prefix: "", name: "", quantity: "" };
-                              return [{ ...current, quantity: e.target.value }];
-                            })
-                          }
-                        />
+                        {newPieces.length === 0 ? (
+                          <div className="form-text">Tocá Agregar código para sumar uno o varios de una sola vez.</div>
+                        ) : (
+                          newPieces.map((piece, index) => (
+                            <div className="border rounded p-2 mb-2" key={index}>
+                              <div className="row g-2 mb-2">
+                                <div className="col-4">
+                                  <input
+                                    className="form-control"
+                                    aria-label="Tipo"
+                                    placeholder="Tipo"
+                                    maxLength={12}
+                                    value={piece.prefix || ""}
+                                    onChange={(e) =>
+                                      setNewPieces((prev) =>
+                                        prev.map((row, rowIndex) =>
+                                          rowIndex === index
+                                            ? { ...row, prefix: e.target.value.toUpperCase() }
+                                            : row
+                                        )
+                                      )
+                                    }
+                                  />
+                                  <CodePreview prefix={piece.prefix} code={newPieceCodes[index]} />
+                                </div>
+                                <div className="col-8">
+                                  <input
+                                    className="form-control"
+                                    placeholder="Nombre"
+                                    value={piece.name || ""}
+                                    onChange={(e) =>
+                                      setNewPieces((prev) =>
+                                        prev.map((row, rowIndex) =>
+                                          rowIndex === index ? { ...row, name: e.target.value } : row
+                                        )
+                                      )
+                                    }
+                                  />
+                                </div>
+                              </div>
+                              <div className="d-flex gap-2 align-items-end">
+                                <div className="flex-grow-1">
+                                  <label className="form-label mb-1">
+                                    {selectedUpdateItem?.unit === "metro" ? "Cuántos metros hay" : "Cuántos hay adentro"}
+                                  </label>
+                                  <NumberInput
+                                    min="1"
+                                    className="form-control"
+                                    value={piece.quantity || ""}
+                                    onChange={(e) =>
+                                      setNewPieces((prev) =>
+                                        prev.map((row, rowIndex) =>
+                                          rowIndex === index ? { ...row, quantity: e.target.value } : row
+                                        )
+                                      )
+                                    }
+                                  />
+                                </div>
+                                <button
+                                  type="button"
+                                  className="btn btn-outline-secondary btn-sm"
+                                  onClick={() =>
+                                    setNewPieces((prev) => prev.filter((_, rowIndex) => rowIndex !== index))
+                                  }
+                                >
+                                  Quitar
+                                </button>
+                              </div>
+                            </div>
+                          ))
+                        )}
+                        <div className="form-text">
+                          Podés cargar varios códigos juntos y guardar una sola vez.
+                        </div>
                       </div>
                     </>
                   ) : (
@@ -1732,8 +1786,10 @@ const UpdateItemModal = ({
                           ? "Crear"
                           : "Crear subcategoría"
                         : updateInner
-                          ? ((newPieces[0]?.name || "").trim() || String(newPieces[0]?.quantity ?? "").trim()
-                            ? "Agregar caja"
+                          ? (newPieces.some((piece) => (piece.name || "").trim() || String(piece.quantity ?? "").trim() || (piece.prefix || "").trim())
+                            ? (newPieces.filter((piece) => (piece.name || "").trim() || String(piece.quantity ?? "").trim()).length > 1
+                              ? "Agregar códigos"
+                              : "Agregar código")
                             : "Guardar cantidades")
                           : "Actualizar stock"}
                 </button>

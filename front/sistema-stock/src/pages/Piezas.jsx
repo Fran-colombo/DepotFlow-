@@ -1,9 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Dashboard from "./Dashboard";
-import { exportPieces, getItemById, getItemImageUrl, getPiecePlaces, getUnitImageUrl, searchPieces, setUnitLabeled, sharePiecesCatalog } from "../api/items";
+import { exportPieces, getItemById, getItemImageUrl, getPiecePlaces, getUnitImageUrl, retirarItem, searchPieces, setUnitLabeled, sharePiecesCatalog } from "../api/items";
 import { getCategories } from "../api/categories";
+import { getObras } from "../api/obras";
 import { getSheds } from "../api/sheds";
 import ItemDetailModal from "../components/ItemDetailModal";
+import ObraPicker from "../components/ObraPicker";
+import PersonPicker from "../components/PersonPicker";
+import { todayKey } from "../components/ViajeModal";
 
 const SITUATIONS = [
   ["", "Todas"],
@@ -15,6 +19,15 @@ const SITUATIONS = [
   ["con_stock", "Con stock"],
   ["sin_stock", "Sin stock"],
 ];
+
+const chosenSnapshot = (piece) => ({
+  id: piece.id,
+  code: piece.code,
+  name: piece.name || "",
+  item_id: piece.item_id,
+  status: piece.status,
+  quantity: Math.max(1, Number(piece.quantity) || 1),
+});
 
 const Piezas = () => {
   const [query, setQuery] = useState("");
@@ -28,19 +41,32 @@ const Piezas = () => {
   const [places, setPlaces] = useState([]);
   const [categories, setCategories] = useState([]);
   const [sheds, setSheds] = useState([]);
+  const [obras, setObras] = useState([]);
   const [revision, setRevision] = useState(0);
   const [pieces, setPieces] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [detail, setDetail] = useState(null);
   const [exporting, setExporting] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [chosen, setChosen] = useState([]);
+  const [retiring, setRetiring] = useState(false);
+  const [retireOpen, setRetireOpen] = useState(false);
+  const [retirePlace, setRetirePlace] = useState("");
+  const [retirePerson, setRetirePerson] = useState("");
+  const [retireOccurredAt, setRetireOccurredAt] = useState(() => todayKey());
+  const [retireError, setRetireError] = useState("");
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ totalPages: 1, totalRecords: 0 });
   const filters = { broken, withoutImage, unlabeled, situation, obra, category, shedId };
   const filtering = Boolean(query.trim() || broken || withoutImage || unlabeled || situation || obra || category || shedId);
   const canExport = filtering;
+  const retireable = useMemo(
+    () => chosen.filter((piece) => piece.status === "en_stock" && piece.item_id),
+    [chosen],
+  );
+  const skippedRetire = chosen.length - retireable.length;
 
   useEffect(() => {
     getPiecePlaces()
@@ -52,12 +78,16 @@ const Piezas = () => {
     getSheds()
       .then((data) => setSheds(Array.isArray(data) ? data : []))
       .catch(() => setSheds([]));
+    getObras()
+      .then((data) => setObras(Array.isArray(data) ? data : []))
+      .catch(() => setObras([]));
   }, []);
 
   const download = async () => {
     if (!canExport || exporting) return;
     setExporting(true);
     setError("");
+    setNotice("");
     try {
       await exportPieces(query, filters);
     } catch (err) {
@@ -77,7 +107,7 @@ const Piezas = () => {
       if (current.some((row) => row.id === piece.id)) {
         return current.filter((row) => row.id !== piece.id);
       }
-      return [...current, { id: piece.id, code: piece.code, name: piece.name || "" }];
+      return [...current, chosenSnapshot(piece)];
     });
   };
 
@@ -88,7 +118,7 @@ const Piezas = () => {
       pieces.forEach((piece) => {
         if (!isCodedPiece(piece) || seen.has(piece.id)) return;
         seen.add(piece.id);
-        next.push({ id: piece.id, code: piece.code, name: piece.name || "" });
+        next.push(chosenSnapshot(piece));
       });
       return next;
     });
@@ -98,6 +128,7 @@ const Piezas = () => {
     if (!chosen.length || sharing) return;
     setSharing(true);
     setError("");
+    setNotice("");
     try {
       await sharePiecesCatalog(chosen.map((piece) => piece.id));
     } catch (err) {
@@ -105,6 +136,72 @@ const Piezas = () => {
     } finally {
       setSharing(false);
     }
+  };
+
+  const openRetire = () => {
+    if (!retireable.length || retiring) return;
+    setRetireError("");
+    setRetirePlace("");
+    setRetirePerson("");
+    setRetireOccurredAt(todayKey());
+    setRetireOpen(true);
+  };
+
+  const closeRetire = () => {
+    if (retiring) return;
+    setRetireOpen(false);
+    setRetireError("");
+  };
+
+  const applyRetire = async () => {
+    if (!retireable.length || retiring) return;
+    const who = retirePerson.trim();
+    const place = retirePlace.trim();
+    if (!place) {
+      setRetireError("Elegí la obra");
+      return;
+    }
+    if (!who) {
+      setRetireError("Indicá quién lo retira");
+      return;
+    }
+    setRetiring(true);
+    setRetireError("");
+    setError("");
+    setNotice("");
+    const failed = [];
+    const doneIds = [];
+    for (const piece of retireable) {
+      try {
+        await retirarItem({
+          itemId: piece.item_id,
+          amount: piece.quantity || 1,
+          place,
+          personWhoTook: who,
+          codes: [piece.code],
+          occurredAt: retireOccurredAt || todayKey(),
+        });
+        doneIds.push(piece.id);
+      } catch (err) {
+        failed.push(`${piece.code}: ${err.message || "no se pudo"}`);
+      }
+    }
+    setRetiring(false);
+    if (doneIds.length > 0) {
+      const done = new Set(doneIds);
+      setChosen((current) => current.filter((piece) => !done.has(piece.id)));
+      setRevision((value) => value + 1);
+    }
+    if (failed.length === 0) {
+      setRetireOpen(false);
+      setNotice(doneIds.length === 1 ? "Se retiró." : `Se retiraron ${doneIds.length}.`);
+      return;
+    }
+    if (doneIds.length > 0) {
+      setRetireError(`Se retiraron ${doneIds.length}. No se pudo: ${failed.join(" · ")}`);
+      return;
+    }
+    setRetireError(`No se pudo: ${failed.join(" · ")}`);
   };
 
   useEffect(() => {
@@ -143,6 +240,7 @@ const Piezas = () => {
 
   const openPiece = async (piece) => {
     setError("");
+    setNotice("");
     try {
       const res = await getItemById(piece.item_id);
       setDetail({ item: res.item, code: piece.code });
@@ -151,7 +249,10 @@ const Piezas = () => {
     }
   };
 
-  const clearError = () => setError("");
+  const clearError = () => {
+    setError("");
+    setNotice("");
+  };
 
   return (
     <Dashboard title="Piezas">
@@ -300,20 +401,38 @@ const Piezas = () => {
           <div className="border rounded p-2 mt-3">
             <div className="d-flex flex-wrap gap-2 align-items-center mb-2">
               <span className="fw-semibold">{chosen.length} elegida{chosen.length === 1 ? "" : "s"}</span>
-              <button type="button" className="btn btn-sm btn-primary" disabled={sharing} onClick={share}>
+              <button
+                type="button"
+                className="btn btn-sm btn-success"
+                disabled={sharing || retiring || retireable.length === 0}
+                onClick={openRetire}
+              >
+                Retirar{retireable.length > 0 ? ` (${retireable.length})` : ""}
+              </button>
+              <button type="button" className="btn btn-sm btn-primary" disabled={sharing || retiring} onClick={share}>
                 {sharing ? "Armando…" : "Compartir"}
               </button>
-              <button type="button" className="btn btn-sm btn-outline-secondary" disabled={sharing} onClick={() => setChosen([])}>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-secondary"
+                disabled={sharing || retiring}
+                onClick={() => setChosen([])}
+              >
                 Vaciar
               </button>
             </div>
+            {skippedRetire > 0 && (
+              <div className="form-text mb-2">
+                Solo se pueden retirar las que están en depósito ({retireable.length} de {chosen.length}).
+              </div>
+            )}
             <div className="d-flex flex-wrap gap-1" style={{ maxHeight: "7rem", overflowY: "auto" }}>
               {chosen.map((piece) => (
                 <button
                   key={piece.id}
                   type="button"
                   className="btn btn-sm btn-outline-secondary"
-                  disabled={sharing}
+                  disabled={sharing || retiring}
                   onClick={() => togglePiece(piece)}
                 >
                   {piece.code} ×
@@ -325,6 +444,7 @@ const Piezas = () => {
       </div>
 
       {error && <div className="alert alert-danger">{error}</div>}
+      {notice && <div className="alert alert-success">{notice}</div>}
 
       {loading ? (
         <p className="app-muted mb-0">Cargando…</p>
@@ -465,6 +585,65 @@ const Piezas = () => {
           onClose={() => setDetail(null)}
           onChanged={() => setRevision((value) => value + 1)}
         />
+      )}
+
+      {retireOpen && (
+        <div
+          className="modal show d-block fade"
+          tabIndex="-1"
+          style={{ backgroundColor: "rgba(0,0,0,0.5)", zIndex: 1070 }}
+          onClick={closeRetire}
+        >
+          <div className="modal-dialog modal-dialog-centered modal-dialog-scrollable" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-content">
+              <div className="modal-header">
+                <h5 className="modal-title">Retirar {retireable.length} pieza{retireable.length === 1 ? "" : "s"}</h5>
+                <button type="button" className="btn-close" disabled={retiring} onClick={closeRetire} aria-label="Cerrar" />
+              </div>
+              <div className="modal-body">
+                <div className="d-flex flex-wrap gap-1 mb-3" style={{ maxHeight: "6rem", overflowY: "auto" }}>
+                  {retireable.map((piece) => (
+                    <span key={piece.id} className="badge text-bg-light border">{piece.code}</span>
+                  ))}
+                </div>
+                {skippedRetire > 0 && (
+                  <p className="text-secondary small">
+                    {skippedRetire} elegida{skippedRetire === 1 ? "" : "s"} no está{skippedRetire === 1 ? "" : "n"} en depósito y no se retira{skippedRetire === 1 ? "" : "n"}.
+                  </p>
+                )}
+                <div className="mb-3">
+                  <label className="form-label">Obra</label>
+                  <ObraPicker obras={obras} value={retirePlace} onChange={setRetirePlace} />
+                </div>
+                <div className="mb-3">
+                  <label className="form-label">Quién lo retira</label>
+                  <PersonPicker value={retirePerson} onChange={setRetirePerson} disabled={retiring} />
+                </div>
+                <div className="mb-0">
+                  <label className="form-label" htmlFor="pieces-retire-day">Día</label>
+                  <input
+                    id="pieces-retire-day"
+                    type="date"
+                    className="form-control"
+                    value={retireOccurredAt || todayKey()}
+                    max={todayKey()}
+                    disabled={retiring}
+                    onChange={(e) => setRetireOccurredAt(e.target.value || todayKey())}
+                  />
+                </div>
+                {retireError && <div className="alert alert-danger mt-3 mb-0">{retireError}</div>}
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-outline-secondary" disabled={retiring} onClick={closeRetire}>
+                  Cancelar
+                </button>
+                <button type="button" className="btn btn-success" disabled={retiring} onClick={applyRetire}>
+                  {retiring ? "Retirando…" : "Confirmar"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </Dashboard>
   );

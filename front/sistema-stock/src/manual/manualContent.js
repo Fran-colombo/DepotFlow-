@@ -427,14 +427,15 @@ export const MANUAL_SECTIONS = [
       },
       {
         id: "cajas",
-        title: "Cajas y rollos: agregar otra caja",
+        title: "Cajas y rollos: agregar códigos",
         summary: "Productos donde cada código guarda una cantidad adentro.",
-        keywords: ["caja", "rollo", "otra caja", "cuántos hay adentro", "metros", "juego", "cantidad dentro"],
+        keywords: ["caja", "rollo", "otra caja", "códigos nuevos", "cuántos hay adentro", "metros", "juego", "cantidad dentro", "agregar varios"],
         body: [
           { type: "steps", items: [
             "En **⋯** elegí **Actualizar stock**.",
-            "En **Otra caja** completá el **Tipo**, el **Nombre** y **Cuántos hay adentro** (o cuántos metros).",
-            "Tocá **Agregar caja**.",
+            "En **Códigos nuevos** tocá **Agregar código** las veces que haga falta (podés cargar varios juntos).",
+            "En cada uno completá el **Tipo**, el **Nombre** y **Cuántos hay adentro** (o cuántos metros).",
+            "Tocá **Agregar código** / **Agregar códigos** una sola vez.",
           ] },
           { type: "p", text: "Para sacar una parte de una caja usá **Retirar** y elegí **Parcial**. Para sacarla entera, **Total**." },
           { type: "warn", text: "Corregir la cantidad que hay adentro de una caja que ya existe lo hace un administrador. Si contaste y no coincide, avisale." },
@@ -527,6 +528,7 @@ export const MANUAL_SECTIONS = [
             "Sin búsqueda ni filtro muestra solo las primeras 10. Buscá o filtrá para ver más.",
             "**Exportar** baja un Excel con lo que estás viendo. Se habilita cuando buscás o elegís un filtro.",
             "**Agregar estas** suma a la lista todas las piezas que se están viendo. Podés cambiar el filtro y agregar otro grupo: amoladoras en depósito y taladros rotos quedan juntas. El tilde de cada tarjeta elige una sola. La lista no se borra al cambiar el filtro.",
+            "**Retirar** saca juntas a la obra las elegidas que están en depósito: pedí la obra, quién las retira y el día.",
             "**Compartir** baja un PDF de las elegidas: foto, código, nombre, descripción si tiene, dónde está y, si está rota, qué le pasó. Ese archivo se manda por WhatsApp.",
           ] },
           { type: "p", text: "Tocá una tarjeta para abrir el detalle de esa pieza. El tilde no abre el detalle." },
