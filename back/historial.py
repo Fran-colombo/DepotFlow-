@@ -822,7 +822,9 @@ def _retirar_item(dto: retiroDTO.RetiroDTO, db, user_id: int, user_name: str):
     if item.actualAmount < dto.amount:
         raise HTTPException(400, "No hay suficiente stock")
 
-    if not item.track_units:
+    force_quantity = bool(getattr(dto, "forceQuantity", False))
+
+    if not item.track_units or force_quantity:
         from stock_reservation import available_quantity
         from zone_stock import take_item_zone_stock
 
@@ -832,10 +834,12 @@ def _retirar_item(dto: retiroDTO.RetiroDTO, db, user_id: int, user_name: str):
                 400,
                 f"Solo hay {available} disponibles (el resto puede estar preparado)",
             )
-        try:
-            take_item_zone_stock(db, item, dto.amount, dto.zone_id)
-        except ItemServiceError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message)
+        if not item.track_units or force_quantity:
+            try:
+                if not item.track_units:
+                    take_item_zone_stock(db, item, dto.amount, dto.zone_id)
+            except ItemServiceError as exc:
+                raise HTTPException(status_code=exc.status_code, detail=exc.message)
 
     quien_tomo = user_name  
     if dto.personWhoTook and dto.personWhoTook.strip():  
@@ -854,7 +858,9 @@ def _retirar_item(dto: retiroDTO.RetiroDTO, db, user_id: int, user_name: str):
 
     no_return = in_shed or ((category_is_consumable(db, item.category) or bool(dto.noReturn)) and not repair)
     units = []
-    if item.inner_quantity:
+    if force_quantity:
+        units = []
+    elif item.inner_quantity:
         if not dto.codes or len(dto.codes) != 1:
             raise HTTPException(400, "Elegí el código")
         try:

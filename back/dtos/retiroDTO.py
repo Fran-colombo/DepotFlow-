@@ -15,3 +15,4 @@ class RetiroDTO(BaseModel):
     viajeId: Optional[int] = None
     zone_id: Optional[int] = None
     ignorePreparedTripId: Optional[int] = None
+    forceQuantity: bool = False

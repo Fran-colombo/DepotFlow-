@@ -30,7 +30,7 @@ def available_quantity(
     item: models.Item,
     exclude_trip_id: Optional[int] = None,
 ) -> int:
+    """Cupo para líneas por cantidad (sin código), también en productos con piezas."""
     depot = int(item.actualAmount or 0)
-    if item.track_units:
-        return depot
-    return max(0, depot - reserved_quantity(db, item.id, exclude_trip_id))
+    reserved = reserved_quantity(db, item.id, exclude_trip_id)
+    return max(0, depot - reserved)

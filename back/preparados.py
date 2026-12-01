@@ -187,27 +187,31 @@ def create_preparado(
                 if unit and unit.item_id != item.id:
                     raise HTTPException(status_code=400, detail=f"El código {code} no es de {item.name}")
 
-            if item.track_units:
-                if not unit:
-                    raise HTTPException(status_code=400, detail=f"Elegí el código de {item.name}")
-                if unit.status != STATUS_EN_STOCK:
+            if unit:
+                if item.track_units and unit.status != STATUS_EN_STOCK:
                     raise HTTPException(status_code=400, detail=f"{unit.code} no está en depósito")
-                unit.status = STATUS_PREPARADA
-                reserved_units.append(unit)
+                if item.track_units:
+                    unit.status = STATUS_PREPARADA
+                    reserved_units.append(unit)
                 line_qty = 1 if not item.inner_quantity else max(1, int(unit.quantity or 1))
                 label = unit.name or unit.code or item.name
                 code = unit.code
                 unit_id = unit.id
             else:
+                # Cantidad sin código (también en productos con piezas: cupo híbrido)
                 available = available_quantity(db, item)
                 if amount > available:
                     raise HTTPException(
                         status_code=400,
-                        detail=f"Solo hay {available} disponibles de {item.name} (el resto puede estar preparado)",
+                        detail=(
+                            f"Solo hay {available} disponibles por cantidad de {item.name} "
+                            "(el resto puede estar en códigos o ya preparado)"
+                        ),
                     )
                 line_qty = amount
                 label = (row.label or item.name or "").strip() or item.name
                 unit_id = None
+                code = None
 
             db.add(
                 models.PreparedTripLine(
@@ -311,6 +315,7 @@ def retirar_preparado(
                 raise HTTPException(status_code=404, detail="No está ese producto")
             codes = [line.code] if line.code else None
             no_return = category_is_consumable(db, item.category)
+            force_quantity = not line.unit_id and not (line.code or "").strip()
             _retirar_item(
                 retiroDTO.RetiroDTO(
                     itemId=line.item_id,
@@ -322,6 +327,7 @@ def retirar_preparado(
                     note=note,
                     viajeId=viaje.id,
                     ignorePreparedTripId=trip.id,
+                    forceQuantity=force_quantity,
                 ),
                 db,
                 user_id,

@@ -25,6 +25,7 @@ import { measureMark } from "../measure";
 import FeedbackModal from "../components/FeedbackModal";
 import NoVolvioModal from "../components/NoVolvioModal";
 import PreparadosModal from "../components/PreparadosModal";
+import PrepararChoiceModal from "../components/PrepararChoiceModal";
 import { countPreparados } from "../api/preparados";
 
 const isConsumable = (item) => Boolean(item?.is_consumable);
@@ -54,6 +55,8 @@ const Items = () => {
   const [preparadosCount, setPreparadosCount] = useState(0);
   const [preparadosInitialTab, setPreparadosInitialTab] = useState("lista");
   const [preparadosPick, setPreparadosPick] = useState(null);
+  const [preparadosFocusDraftId, setPreparadosFocusDraftId] = useState(null);
+  const [prepararChoice, setPrepararChoice] = useState({ open: false, item: null });
   const [selectedById, setSelectedById] = useState({});
   const [isSelectingFiltered, setIsSelectingFiltered] = useState(false);
   const [showTransferExportModal, setShowTransferExportModal] = useState(false);
@@ -117,18 +120,7 @@ const Items = () => {
 
   const startPrepareItem = (item) => {
     if (!item) return;
-    if (item.track_units) {
-      setPreparadosDraft([]);
-      setPreparadosPick({ itemId: item.id, label: item.name });
-      setPreparadosInitialTab("armar");
-      setShowPreparados(true);
-      return;
-    }
-    queueToPreparado({
-      itemId: item.id,
-      quantity: 1,
-      label: item.name,
-    });
+    setPrepararChoice({ open: true, item });
   };
 
   useEffect(() => {
@@ -1240,18 +1232,40 @@ const Items = () => {
         />
       )}
 
+      <PrepararChoiceModal
+        open={prepararChoice.open}
+        item={prepararChoice.item}
+        onClose={() => setPrepararChoice({ open: false, item: null })}
+        onChosen={({ item, draftId, cartName }) => {
+          setPrepararChoice({ open: false, item: null });
+          setPreparadosDraft([]);
+          setPreparadosFocusDraftId(draftId || null);
+          setPreparadosPick({
+            itemId: item.id,
+            label: item.name,
+            name: item.name,
+            draftId,
+            cartName,
+          });
+          setPreparadosInitialTab("armar");
+          setShowPreparados(true);
+        }}
+      />
+
       <PreparadosModal
         isOpen={showPreparados}
         onClose={() => {
           setShowPreparados(false);
           setPreparadosDraft([]);
           setPreparadosPick(null);
+          setPreparadosFocusDraftId(null);
           refreshPreparadosCount();
         }}
         initialTab={preparadosInitialTab}
         draftLines={preparadosDraft}
         onDraftConsumed={() => setPreparadosDraft([])}
         pickItem={preparadosPick}
+        focusDraftId={preparadosFocusDraftId}
         onPickConsumed={() => setPreparadosPick(null)}
         onChanged={() => {
           refreshPreparadosCount();

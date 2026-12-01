@@ -6,50 +6,20 @@ import {
   listPreparados,
   retirarPreparado,
 } from "../api/preparados";
-import { getItemUnits } from "../api/items";
+import { getItems, getUnitByCode } from "../api/items";
 import { getObras } from "../api/obras";
 import ObraPicker from "./ObraPicker";
 import PersonPicker from "./PersonPicker";
 import NumberInput from "./NumberInput";
 import FeedbackModal from "./FeedbackModal";
-
-const STORAGE_KEY = "preparados_drafts_v1";
-
-const newDraft = (name = "") => ({
-  id: `d-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-  name: name || "",
-  place: "",
-  pickup_person: "",
-  note: "",
-  lines: [],
-});
-
-const loadStored = () => {
-  try {
-    const raw = sessionStorage.getItem(STORAGE_KEY);
-    if (!raw) return { drafts: [], activeDraftId: null };
-    const parsed = JSON.parse(raw);
-    const drafts = (Array.isArray(parsed?.drafts) ? parsed.drafts : []).map((draft) => ({
-      ...draft,
-      name: draft.name || "",
-      lines: Array.isArray(draft.lines) ? draft.lines : [],
-    }));
-    return {
-      drafts,
-      activeDraftId: parsed?.activeDraftId || drafts[0]?.id || null,
-    };
-  } catch {
-    return { drafts: [], activeDraftId: null };
-  }
-};
-
-const persist = (drafts, activeDraftId) => {
-  try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ drafts, activeDraftId }));
-  } catch {
-    /* ignore */
-  }
-};
+import PreparadoItemPicker from "./PreparadoItemPicker";
+import {
+  draftDisplayName,
+  draftPiecesCount,
+  loadPreparadosDrafts,
+  newDraft,
+  savePreparadosDrafts,
+} from "../utils/preparadosDrafts";
 
 const lineKey = (line) => `${line.itemId}:${line.code || ""}:${line.unitId || ""}`;
 
@@ -75,29 +45,6 @@ const mergeLines = (currentLines, incoming) => {
   return next;
 };
 
-const parseUnitsPayload = (res) => {
-  const units = Array.isArray(res?.units)
-    ? res.units
-    : Array.isArray(res)
-      ? res
-      : Array.isArray(res?.data)
-        ? res.data
-        : [];
-  return {
-    units,
-    innerQuantity: Boolean(res?.inner_quantity),
-  };
-};
-
-const filterAvailableUnits = (units, { innerQuantity, takenUnitIds, takenCodes }) =>
-  units.filter((unit) => {
-    if (unit.status && unit.status !== "en_stock") return false;
-    if (innerQuantity && Number(unit.quantity || 0) <= 0) return false;
-    if (unit.id != null && takenUnitIds.has(unit.id)) return false;
-    if (unit.code && takenCodes.has(String(unit.code))) return false;
-    return true;
-  });
-
 const ConfirmDialog = ({ open, title, message, confirmLabel = "Confirmar", danger = false, busy = false, onConfirm, onCancel }) => {
   if (!open) return null;
   return (
@@ -105,9 +52,7 @@ const ConfirmDialog = ({ open, title, message, confirmLabel = "Confirmar", dange
       className="modal show d-block fade"
       tabIndex="-1"
       style={{ backgroundColor: "rgba(0,0,0,0.55)", zIndex: 1090 }}
-      onClick={() => {
-        if (!busy) onCancel?.();
-      }}
+      onClick={() => !busy && onCancel?.()}
     >
       <div className="modal-dialog modal-dialog-centered" onClick={(e) => e.stopPropagation()}>
         <div className="modal-content">
@@ -122,12 +67,7 @@ const ConfirmDialog = ({ open, title, message, confirmLabel = "Confirmar", dange
             <button type="button" className="btn btn-outline-secondary" disabled={busy} onClick={onCancel}>
               Cancelar
             </button>
-            <button
-              type="button"
-              className={`btn ${danger ? "btn-danger" : "btn-primary"}`}
-              disabled={busy}
-              onClick={onConfirm}
-            >
+            <button type="button" className={`btn ${danger ? "btn-danger" : "btn-primary"}`} disabled={busy} onClick={onConfirm}>
               {busy ? "Esperá…" : confirmLabel}
             </button>
           </div>
@@ -146,8 +86,8 @@ const PreparadosModal = ({
   initialTab = "lista",
   pickItem = null,
   onPickConsumed,
+  focusDraftId = null,
 }) => {
-  const stored = useMemo(() => loadStored(), [isOpen]);
   const [tab, setTab] = useState("lista");
   const [obras, setObras] = useState([]);
   const [trips, setTrips] = useState([]);
@@ -156,19 +96,17 @@ const PreparadosModal = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState(null);
-  const [drafts, setDrafts] = useState(stored.drafts);
-  const [activeDraftId, setActiveDraftId] = useState(stored.activeDraftId);
+  const [drafts, setDrafts] = useState([]);
+  const [activeDraftId, setActiveDraftId] = useState(null);
   const [confirmId, setConfirmId] = useState(null);
   const [confirmPerson, setConfirmPerson] = useState("");
   const [confirm, setConfirm] = useState(null);
+  const [pickingItem, setPickingItem] = useState(null);
 
-  const [picking, setPicking] = useState(null);
-  const [pickUnits, setPickUnits] = useState([]);
-  const [pickInner, setPickInner] = useState(false);
-  const [pickQty, setPickQty] = useState(1);
-  const [pickSelected, setPickSelected] = useState({});
-  const [pickLoading, setPickLoading] = useState(false);
-  const [pickError, setPickError] = useState("");
+  const [searchQ, setSearchQ] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [searchHits, setSearchHits] = useState([]);
+  const [searchError, setSearchError] = useState("");
 
   const activeDraft = useMemo(
     () => drafts.find((draft) => draft.id === activeDraftId) || null,
@@ -197,11 +135,18 @@ const PreparadosModal = ({
     return { takenUnitIds, takenCodes };
   }, [drafts]);
 
-  const activeLineCount = activeDraft?.lines?.length || 0;
-  const activePiecesCount = useMemo(() => {
-    if (!activeDraft?.lines?.length) return 0;
-    return activeDraft.lines.reduce((sum, line) => sum + Number(line.quantity || 1), 0);
-  }, [activeDraft]);
+  const reservedQtyByItem = useMemo(() => {
+    const map = new Map();
+    drafts.forEach((draft) => {
+      (draft.lines || []).forEach((line) => {
+        if (line.code || line.unitId) return;
+        map.set(line.itemId, (map.get(line.itemId) || 0) + Number(line.quantity || 0));
+      });
+    });
+    return map;
+  }, [drafts]);
+
+  const activePiecesCount = activeDraft ? draftPiecesCount(activeDraft) : 0;
 
   const groupedActiveLines = useMemo(() => {
     if (!activeDraft?.lines?.length) return [];
@@ -223,7 +168,6 @@ const PreparadosModal = ({
         const group = groups[indexByKey.get(key)];
         group.lines.push(line);
         group.indexes.push(index);
-        if (line.label && !group.label.includes(line.label)) group.label = line.label;
       } else {
         groups.push({
           type: "qty",
@@ -239,7 +183,7 @@ const PreparadosModal = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    persist(drafts, activeDraftId);
+    savePreparadosDrafts(drafts, activeDraftId);
   }, [isOpen, drafts, activeDraftId]);
 
   const askConfirm = (opts) =>
@@ -259,32 +203,31 @@ const PreparadosModal = ({
     current?.resolve?.(value);
   };
 
-  const ensureActiveDraft = (updater) => {
+  const ensureDraft = (preferredId, updater) => {
     let createdId = null;
     setDrafts((current) => {
       const list = [...current];
-      let index = list.findIndex((row) => row.id === activeDraftId);
+      let index = list.findIndex((row) => row.id === (preferredId || activeDraftId));
       if (index < 0) {
         const draft = newDraft();
         list.push(draft);
         index = list.length - 1;
         createdId = draft.id;
       }
-      list[index] =
-        typeof updater === "function" ? updater(list[index]) : { ...list[index], ...updater };
+      if (typeof updater === "function") {
+        list[index] = updater(list[index]);
+      }
       return list;
     });
     if (createdId) setActiveDraftId(createdId);
+    else if (preferredId) setActiveDraftId(preferredId);
   };
 
   const load = async () => {
     setLoading(true);
     setError("");
     try {
-      const [listRes, countRes] = await Promise.all([
-        listPreparados("ready"),
-        countPreparados(),
-      ]);
+      const [listRes, countRes] = await Promise.all([listPreparados("ready"), countPreparados()]);
       setTrips(Array.isArray(listRes?.data) ? listRes.data : []);
       setReadyCount(Number(countRes?.ready_count || listRes?.ready_count || 0));
     } catch (err) {
@@ -297,15 +240,15 @@ const PreparadosModal = ({
 
   useEffect(() => {
     if (!isOpen) return undefined;
-    const snapshot = loadStored();
+    const snapshot = loadPreparadosDrafts();
     setDrafts(snapshot.drafts);
-    setActiveDraftId(snapshot.activeDraftId);
+    const focus = focusDraftId || snapshot.activeDraftId;
+    setActiveDraftId(focus);
     getObras()
       .then((data) => setObras(Array.isArray(data) ? data : []))
       .catch(() => setObras([]));
     load();
-    const hasDraftLines = Array.isArray(draftLines) && draftLines.length > 0;
-    if (hasDraftLines || pickItem) {
+    if ((Array.isArray(draftLines) && draftLines.length) || pickItem || focusDraftId) {
       setTab("armar");
     } else if (initialTab === "armar" && snapshot.drafts.some((d) => d.lines?.length)) {
       setTab("armar");
@@ -318,8 +261,8 @@ const PreparadosModal = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    if (!Array.isArray(draftLines) || draftLines.length === 0) return;
-    ensureActiveDraft((draft) => ({
+    if (!Array.isArray(draftLines) || !draftLines.length) return;
+    ensureDraft(activeDraftId, (draft) => ({
       ...draft,
       lines: mergeLines(draft.lines || [], draftLines),
     }));
@@ -328,76 +271,83 @@ const PreparadosModal = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, draftLines]);
 
-  const selectFirstN = (units, n) => {
-    const selected = {};
-    units.slice(0, Math.min(Math.max(1, Number(n) || 1), units.length)).forEach((unit) => {
-      selected[unit.id] = true;
-    });
-    return selected;
-  };
-
-  const startCodePick = async (item, { excludeTaken = true } = {}) => {
-    setTab("armar");
-    setPicking(item);
-    setPickError("");
-    setPickLoading(true);
-    setPickQty(1);
-    setPickSelected({});
-    try {
-      const res = await getItemUnits(item.itemId, "en_stock");
-      const { units, innerQuantity } = parseUnitsPayload(res);
-      setPickInner(innerQuantity);
-      const taken = excludeTaken
-        ? takenAcrossDrafts
-        : { takenUnitIds: new Set(), takenCodes: new Set() };
-      const available = filterAvailableUnits(units, {
-        innerQuantity,
-        takenUnitIds: taken.takenUnitIds,
-        takenCodes: taken.takenCodes,
-      });
-      setPickUnits(available);
-      const alreadyInCart = (activeDraft?.lines || []).filter((line) => line.itemId === item.itemId).length;
-      const preset = Math.min(Math.max(1, 1), available.length) || 1;
-      setPickQty(preset);
-      setPickSelected(selectFirstN(available, preset));
-      if (!available.length) {
-        setPickError(
-          alreadyInCart > 0
-            ? `Ya hay ${alreadyInCart} en el carrito y no quedan más códigos libres en depósito.`
-            : "No hay códigos en depósito para este producto."
-        );
-      }
-    } catch (err) {
-      setPickError(err.message || "No se pudieron cargar los códigos");
-      setPickUnits([]);
-    } finally {
-      setPickLoading(false);
-    }
-  };
-
   useEffect(() => {
-    if (!isOpen || !pickItem) return undefined;
-    let cancelled = false;
-    (async () => {
-      await startCodePick(pickItem);
-      if (!cancelled) onPickConsumed?.();
-    })();
-    return () => {
-      cancelled = true;
-    };
+    if (!isOpen || !pickItem) return;
+    setTab("armar");
+    if (pickItem.draftId) setActiveDraftId(pickItem.draftId);
+    if (pickItem.cartName) {
+      ensureDraft(pickItem.draftId || activeDraftId, (draft) => ({
+        ...draft,
+        name: draft.name || pickItem.cartName,
+      }));
+    }
+    setPickingItem({
+      itemId: pickItem.itemId || pickItem.id,
+      label: pickItem.label || pickItem.name || "",
+    });
+    onPickConsumed?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, pickItem]);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (!isOpen || tab !== "armar") return undefined;
+    const q = searchQ.trim();
+    if (q.length < 2) {
+      setSearchHits([]);
+      setSearchError("");
+      return undefined;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setSearching(true);
+      setSearchError("");
+      try {
+        const hits = [];
+        try {
+          const byCode = await getUnitByCode(q);
+          const unit = byCode?.unit || byCode;
+          if (unit?.id) {
+            hits.push({
+              type: "piece",
+              itemId: unit.item_id || unit.itemId,
+              unitId: unit.id,
+              code: unit.code,
+              label: unit.name || unit.code,
+              subtitle: `Pieza ${unit.code}`,
+            });
+          }
+        } catch {
+          /* no unit */
+        }
+        const itemsRes = await getItems({ name: q }, 1, 15);
+        (itemsRes?.data || []).forEach((item) => {
+          hits.push({
+            type: "item",
+            itemId: item.id,
+            label: item.name,
+            subtitle: item.track_units
+              ? `Subcategoría · ${item.actualAmount ?? 0} en depósito · con códigos`
+              : `Subcategoría · ${item.actualAmount ?? 0} en depósito · por cantidad`,
+            trackUnits: Boolean(item.track_units),
+          });
+        });
+        if (!cancelled) setSearchHits(hits);
+      } catch (err) {
+        if (!cancelled) {
+          setSearchHits([]);
+          setSearchError(err.message || "No se pudo buscar");
+        }
+      } finally {
+        if (!cancelled) setSearching(false);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, tab, searchQ]);
 
-  const draftLabel = (draft, index) => {
-    const name = (draft.name || "").trim();
-    const place = (draft.place || "").trim();
-    const count = draft.lines?.length || 0;
-    const pieces = (draft.lines || []).reduce((sum, line) => sum + Number(line.quantity || 1), 0);
-    const title = name || place || `Carrito ${index + 1}`;
-    return `${title} (${pieces || count})`;
-  };
+  if (!isOpen) return null;
 
   const updateActive = (patch) => {
     if (!activeDraftId) {
@@ -414,23 +364,19 @@ const PreparadosModal = ({
   const removeLineIndexes = async (indexes, label) => {
     const ok = await askConfirm({
       title: "Quitar del carrito",
-      message: label
-        ? `¿Sacar "${label}" de este carrito?`
-        : "¿Sacar estas líneas del carrito?",
+      message: label ? `¿Sacar "${label}" de este carrito?` : "¿Sacar estas líneas?",
       confirmLabel: "Quitar",
       danger: true,
     });
     if (!ok || !activeDraft) return;
     const drop = new Set(indexes);
-    updateActive({
-      lines: activeDraft.lines.filter((_, rowIndex) => !drop.has(rowIndex)),
-    });
+    updateActive({ lines: activeDraft.lines.filter((_, i) => !drop.has(i)) });
   };
 
   const createNewCart = async () => {
     const ok = await askConfirm({
       title: "Nuevo carrito",
-      message: "Se crea otro carrito a medio armar (por ejemplo para otra obra). ¿Continuar?",
+      message: "¿Crear otro carrito a medio armar?",
       confirmLabel: "Crear",
     });
     if (!ok) return;
@@ -438,62 +384,36 @@ const PreparadosModal = ({
     setDrafts((current) => [...current, draft]);
     setActiveDraftId(draft.id);
     setTab("armar");
-    setError("");
   };
 
   const removeActiveCart = async () => {
     if (!activeDraftId) return;
-    const draft = activeDraft;
     const ok = await askConfirm({
       title: "Quitar carrito",
-      message: draft?.lines?.length
-        ? `Este carrito tiene ${draft.lines.length} línea(s). Se pierde lo armado (todavía no estaba reservado en el servidor). ¿Quitar?`
-        : "¿Quitar este carrito vacío?",
+      message: activeDraft?.lines?.length
+        ? "Se pierde lo armado de este carrito (aún no reservado en el servidor). ¿Quitar?"
+        : "¿Quitar este carrito?",
       confirmLabel: "Quitar carrito",
       danger: true,
     });
     if (!ok) return;
     setDrafts((current) => {
       const next = current.filter((row) => row.id !== activeDraftId);
-      const fallback = next.find((d) => d.lines?.length)?.id || next[0]?.id || null;
-      setActiveDraftId(fallback);
-      if (!fallback) setTab("lista");
+      setActiveDraftId(next.find((d) => d.lines?.length)?.id || next[0]?.id || null);
+      if (!next.length) setTab("lista");
       return next;
     });
-    setPicking(null);
+    setPickingItem(null);
   };
 
-  const applyCodePick = async () => {
-    if (!picking) return;
-    const selectedUnits = pickUnits.filter((unit) => pickSelected[unit.id]);
-    if (!selectedUnits.length) {
-      setPickError("Elegí al menos un código");
-      return;
-    }
-    const ok = await askConfirm({
-      title: "Sumar al carrito",
-      message: `Vas a sumar ${selectedUnits.length} pieza(s) de "${picking.label}" a este carrito:\n${selectedUnits
-        .slice(0, 12)
-        .map((unit) => `• ${unit.code}${unit.name ? ` · ${unit.name}` : ""}`)
-        .join("\n")}${selectedUnits.length > 12 ? `\n… y ${selectedUnits.length - 12} más` : ""}`,
-      confirmLabel: "Sumar",
-    });
-    if (!ok) return;
-    const lines = selectedUnits.map((unit) => ({
-      itemId: picking.itemId,
-      quantity: pickInner ? Math.max(1, Number(unit.quantity || 1)) : 1,
-      code: unit.code || "",
-      unitId: unit.id,
-      label: unit.name || unit.code || picking.label || "",
-    }));
-    ensureActiveDraft((draft) => ({
+  const addLinesToActive = (lines) => {
+    ensureDraft(activeDraftId, (draft) => ({
       ...draft,
       lines: mergeLines(draft.lines || [], lines),
     }));
-    setPicking(null);
-    setPickUnits([]);
-    setPickSelected({});
-    setPickError("");
+    setPickingItem(null);
+    setSearchQ("");
+    setSearchHits([]);
     setTab("armar");
   };
 
@@ -511,18 +431,19 @@ const PreparadosModal = ({
       setError("Agregá al menos un producto o pieza");
       return;
     }
-    const pieces = draft.lines.reduce((sum, line) => sum + Number(line.quantity || 1), 0);
+    const pieces = draftPiecesCount(draft);
+    const coded = draft.lines.filter((l) => l.code || l.unitId).length;
+    const qty = draft.lines.filter((l) => !l.code && !l.unitId).reduce((s, l) => s + Number(l.quantity || 0), 0);
     const ok = await askConfirm({
       title: "Preparar para retirar",
       message:
-        `Se va a dejar listo el carrito "${(draft.name || draft.place).trim()}" para la obra ${draft.place}.\n` +
-        `${draft.lines.length} línea(s) / ${pieces} unidad(es).\n\n` +
+        `Carrito "${draftDisplayName(draft)}" → obra ${draft.place}.\n` +
+        `${coded} con código + ${qty} por cantidad = ${pieces} unidad(es).\n\n` +
         "El stock queda reservado hasta retirar o deshacer. ¿Continuar?",
       confirmLabel: "Preparar para retirar",
       danger: true,
     });
     if (!ok) return;
-
     setSaving(true);
     setError("");
     try {
@@ -549,13 +470,12 @@ const PreparadosModal = ({
       title: "Deshacer preparado",
       message: trip
         ? `¿Deshacer el preparado de ${trip.place}? El stock vuelve a quedar disponible.`
-        : "¿Deshacer este preparado? El stock vuelve a quedar disponible.",
+        : "¿Deshacer este preparado?",
       confirmLabel: "Deshacer",
       danger: true,
     });
     if (!ok) return;
     setSaving(true);
-    setError("");
     try {
       await deshacerPreparado(tripId);
       await load();
@@ -568,12 +488,6 @@ const PreparadosModal = ({
     }
   };
 
-  const startConfirm = (trip) => {
-    setConfirmId(trip.id);
-    setConfirmPerson(trip.pickup_person || "");
-    setError("");
-  };
-
   const applyConfirm = async () => {
     if (!confirmId) return;
     if (!confirmPerson.trim()) {
@@ -583,13 +497,12 @@ const PreparadosModal = ({
     const trip = trips.find((row) => row.id === confirmId);
     const ok = await askConfirm({
       title: "Confirmar retiro",
-      message: `Se va a registrar el retiro real de "${trip?.place || "la obra"}" a nombre de ${confirmPerson.trim()}. ¿Continuar?`,
+      message: `Retiro real de "${trip?.place || "la obra"}" a nombre de ${confirmPerson.trim()}. ¿Continuar?`,
       confirmLabel: "Confirmar retiro",
       danger: true,
     });
     if (!ok) return;
     setSaving(true);
-    setError("");
     try {
       await retirarPreparado(confirmId, { pickup_person: confirmPerson.trim() });
       setConfirmId(null);
@@ -604,27 +517,27 @@ const PreparadosModal = ({
     }
   };
 
-  const togglePickUnit = (unitId) => {
-    setPickSelected((current) => {
-      const next = { ...current, [unitId]: !current[unitId] };
-      const count = Object.values(next).filter(Boolean).length;
-      setPickQty(Math.max(1, count || 1));
-      return next;
-    });
-  };
-
   const handleClose = async () => {
     if (saving) return;
     if (draftsWithLines.length > 0) {
       const ok = await askConfirm({
         title: "Cerrar preparados",
-        message:
-          `Tenés ${draftsWithLines.length} carrito(s) a medio armar. Se guardan en esta sesión del navegador hasta que los prepares o los quites.\n¿Cerrar igual?`,
+        message: `Tenés ${draftsWithLines.length} carrito(s) a medio armar (se guardan en esta sesión). ¿Cerrar?`,
         confirmLabel: "Cerrar",
       });
       if (!ok) return;
     }
     onClose();
+  };
+
+  const openHit = (hit) => {
+    if (!hit?.itemId) return;
+    if (!activeDraft) {
+      const draft = newDraft();
+      setDrafts((current) => [...current, draft]);
+      setActiveDraftId(draft.id);
+    }
+    setPickingItem({ itemId: hit.itemId, label: hit.label || "" });
   };
 
   return (
@@ -637,7 +550,7 @@ const PreparadosModal = ({
       >
         <div
           className="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable"
-          onClick={(event) => event.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
         >
           <div className="modal-content">
             <div className="modal-header">
@@ -645,9 +558,7 @@ const PreparadosModal = ({
                 <h5 className="modal-title mb-0">Preparados para retirar</h5>
                 <div className="small text-secondary">
                   {readyCount} listo{readyCount === 1 ? "" : "s"}
-                  {draftsWithLines.length > 0
-                    ? ` · ${draftsWithLines.length} a medio armar`
-                    : ""}
+                  {draftsWithLines.length > 0 ? ` · ${draftsWithLines.length} a medio armar` : ""}
                 </div>
               </div>
               <button type="button" className="btn-close" disabled={saving} onClick={handleClose} aria-label="Cerrar" />
@@ -669,7 +580,7 @@ const PreparadosModal = ({
                     if (!activeDraft) {
                       const draft = newDraft();
                       setDrafts((current) => (current.length ? current : [draft]));
-                      if (!activeDraftId) setActiveDraftId(draft.id);
+                      setActiveDraftId((id) => id || draft.id);
                     }
                     setTab("armar");
                   }}
@@ -683,8 +594,8 @@ const PreparadosModal = ({
               {tab === "armar" ? (
                 <>
                   <p className="text-secondary small mb-3">
-                    Poné un nombre al carrito (ej. <strong>p/ Thedy</strong>), elegí la obra y sumá productos.
-                    Con códigos elegís cuántas piezas; el total se ve abajo. Podés armar varios carritos a la vez.
+                    Nombrá el carrito, elegí obra y buscá acá productos o códigos para sumar.
+                    Las piezas con código y la cantidad sin código se cargan por separado.
                   </p>
 
                   <div className="d-flex flex-wrap gap-2 align-items-center mb-3">
@@ -695,100 +606,61 @@ const PreparadosModal = ({
                         className={`btn btn-sm ${draft.id === activeDraftId ? "btn-secondary" : "btn-outline-secondary"}`}
                         onClick={() => setActiveDraftId(draft.id)}
                       >
-                        {draftLabel(draft, index)}
+                        {draftDisplayName(draft, index)} ({draftPiecesCount(draft)})
                       </button>
                     ))}
                     <button type="button" className="btn btn-sm btn-outline-primary" onClick={createNewCart}>
                       Nuevo carrito
                     </button>
                     {activeDraft && (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline-danger"
-                        disabled={saving}
-                        onClick={removeActiveCart}
-                      >
+                      <button type="button" className="btn btn-sm btn-outline-danger" disabled={saving} onClick={removeActiveCart}>
                         Quitar carrito
                       </button>
                     )}
                   </div>
 
-                  {picking && (
-                    <div className="border rounded p-3 mb-3 bg-light">
-                      <div className="fw-semibold mb-1">Elegir códigos — {picking.label}</div>
-                      <p className="small text-secondary mb-2">
-                        Poné cuántas querés llevar y marcá los códigos. Se preseleccionan los primeros libres.
-                        Ya en algún carrito no vuelven a aparecer.
-                      </p>
-                      {pickError && <div className="alert alert-warning py-2">{pickError}</div>}
-                      {pickLoading ? (
-                        <div className="text-secondary">Cargando códigos…</div>
-                      ) : pickUnits.length === 0 ? (
-                        <div className="app-muted small">No quedan códigos libres en depósito para sumar.</div>
-                      ) : (
-                        <>
-                          <div className="mb-2" style={{ maxWidth: 160 }}>
-                            <label className="form-label small mb-1">¿Cuántas piezas?</label>
-                            <NumberInput
-                              className="form-control form-control-sm"
-                              min="1"
-                              max={pickUnits.length}
-                              value={pickQty}
-                              onChange={(e) => {
-                                const value = e.target.value;
-                                setPickQty(value);
-                                setPickSelected(selectFirstN(pickUnits, value));
-                              }}
-                            />
-                            <div className="form-text">Disponibles: {pickUnits.length}</div>
-                          </div>
-                          <div className="vstack gap-1 mb-2" style={{ maxHeight: 220, overflow: "auto" }}>
-                            {pickUnits.map((unit) => (
-                              <label key={unit.id} className="d-flex align-items-center gap-2 small mb-0">
-                                <input
-                                  type="checkbox"
-                                  checked={Boolean(pickSelected[unit.id])}
-                                  onChange={() => togglePickUnit(unit.id)}
-                                />
-                                <span>
-                                  {unit.code}
-                                  {unit.name ? ` · ${unit.name}` : ""}
-                                </span>
-                              </label>
-                            ))}
-                          </div>
-                          <div className="small text-secondary mb-2">
-                            Seleccionadas: {Object.values(pickSelected).filter(Boolean).length}
-                          </div>
-                        </>
-                      )}
-                      <div className="d-flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-primary"
-                          disabled={pickLoading || pickUnits.length === 0}
-                          onClick={applyCodePick}
-                        >
-                          Sumar al carrito
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline-secondary"
-                          onClick={() => {
-                            setPicking(null);
-                            setPickError("");
-                          }}
-                        >
-                          Cancelar
-                        </button>
+                  <div className="mb-3">
+                    <label className="form-label">Buscar para sumar al carrito</label>
+                    <input
+                      className="form-control"
+                      placeholder="Nombre de producto, código de pieza…"
+                      value={searchQ}
+                      onChange={(e) => setSearchQ(e.target.value)}
+                    />
+                    {searching && <div className="form-text">Buscando…</div>}
+                    {searchError && <div className="text-danger small mt-1">{searchError}</div>}
+                    {searchHits.length > 0 && (
+                      <div className="list-group mt-2" style={{ maxHeight: 220, overflow: "auto" }}>
+                        {searchHits.map((hit, index) => (
+                          <button
+                            key={`${hit.type}-${hit.itemId}-${hit.code || index}`}
+                            type="button"
+                            className="list-group-item list-group-item-action py-2"
+                            onClick={() => openHit(hit)}
+                          >
+                            <div className="fw-semibold">{hit.label}</div>
+                            <div className="small text-secondary">{hit.subtitle}</div>
+                          </button>
+                        ))}
                       </div>
-                    </div>
+                    )}
+                  </div>
+
+                  {pickingItem && (
+                    <PreparadoItemPicker
+                      itemId={pickingItem.itemId}
+                      itemLabel={pickingItem.label}
+                      takenUnitIds={takenAcrossDrafts.takenUnitIds}
+                      takenCodes={takenAcrossDrafts.takenCodes}
+                      reservedQtyForItem={reservedQtyByItem.get(pickingItem.itemId) || 0}
+                      askConfirm={askConfirm}
+                      onCancel={() => setPickingItem(null)}
+                      onConfirm={(lines) => addLinesToActive(lines)}
+                    />
                   )}
 
                   {!activeDraft ? (
-                    <div className="app-muted small">
-                      Tocá <strong>Nuevo carrito</strong> o <strong>Preparar para retirar</strong> desde Productos.
-                    </div>
+                    <div className="app-muted small">Creá un carrito o buscá un producto para empezar.</div>
                   ) : (
                     <>
                       <div className="mb-3">
@@ -833,40 +705,38 @@ const PreparadosModal = ({
                         </div>
                         {activeDraft.lines.length === 0 ? (
                           <div className="app-muted small">
-                            Todavía vacío. Desde Productos usá <strong>Preparar para retirar</strong>.
+                            Todavía vacío. Usá el buscador de arriba o <strong>Preparar</strong> desde Productos.
                           </div>
                         ) : (
                           <div className="vstack gap-2">
                             {groupedActiveLines.map((group) => {
                               if (group.type === "qty") {
-                                const line = group.line;
                                 return (
                                   <div key={`qty-${group.index}`} className="border rounded p-2">
                                     <div className="d-flex justify-content-between gap-2">
                                       <div>
                                         <div className="fw-semibold">{group.label}</div>
-                                        <div className="small text-secondary">Por cantidad</div>
+                                        <div className="small text-secondary">Cantidad sin código (subcategoría)</div>
                                       </div>
                                       <button
                                         type="button"
                                         className="btn btn-sm btn-outline-secondary"
-                                        disabled={saving}
                                         onClick={() => removeLineIndexes([group.index], group.label)}
                                       >
                                         Quitar
                                       </button>
                                     </div>
                                     <div className="mt-2" style={{ maxWidth: 140 }}>
-                                      <label className="form-label small mb-1">Cantidad a preparar</label>
+                                      <label className="form-label small mb-1">Cantidad</label>
                                       <NumberInput
                                         className="form-control form-control-sm"
                                         min="1"
-                                        value={line.quantity}
+                                        value={group.line.quantity}
                                         onChange={(e) => {
                                           const quantity = e.target.value;
                                           updateActive({
-                                            lines: activeDraft.lines.map((row, rowIndex) =>
-                                              rowIndex === group.index ? { ...row, quantity } : row
+                                            lines: activeDraft.lines.map((row, i) =>
+                                              i === group.index ? { ...row, quantity } : row
                                             ),
                                           });
                                         }}
@@ -881,17 +751,15 @@ const PreparadosModal = ({
                                     <div>
                                       <div className="fw-semibold">{group.label}</div>
                                       <div className="small text-secondary">
-                                        Llevás <strong>{group.lines.length}</strong> pieza
-                                        {group.lines.length === 1 ? "" : "s"} (por código)
+                                        Piezas con código: <strong>{group.lines.length}</strong>
                                       </div>
                                     </div>
                                     <div className="d-flex flex-wrap gap-1">
                                       <button
                                         type="button"
                                         className="btn btn-sm btn-outline-primary"
-                                        disabled={saving}
                                         onClick={() =>
-                                          startCodePick({ itemId: group.itemId, label: group.label })
+                                          setPickingItem({ itemId: group.itemId, label: group.label })
                                         }
                                       >
                                         Sumar más
@@ -899,9 +767,11 @@ const PreparadosModal = ({
                                       <button
                                         type="button"
                                         className="btn btn-sm btn-outline-secondary"
-                                        disabled={saving}
                                         onClick={() =>
-                                          removeLineIndexes(group.indexes, `${group.label} (${group.lines.length})`)
+                                          removeLineIndexes(
+                                            group.indexes,
+                                            `${group.label} (${group.lines.length})`
+                                          )
                                         }
                                       >
                                         Quitar todas
@@ -912,12 +782,13 @@ const PreparadosModal = ({
                                     {group.lines.map((line, i) => (
                                       <li key={`${line.code}-${group.indexes[i]}`}>
                                         {line.code}
-                                        {line.label && line.label !== group.label ? ` · ${line.label}` : ""}
-                                        {" "}
+                                        {line.label ? ` · ${line.label}` : ""}{" "}
                                         <button
                                           type="button"
                                           className="btn btn-link btn-sm p-0 align-baseline"
-                                          onClick={() => removeLineIndexes([group.indexes[i]], line.code || line.label)}
+                                          onClick={() =>
+                                            removeLineIndexes([group.indexes[i]], line.code || line.label)
+                                          }
                                         >
                                           quitar
                                         </button>
@@ -943,56 +814,41 @@ const PreparadosModal = ({
                       <div className="app-muted small">No hay carritos a medio armar.</div>
                     ) : (
                       <div className="vstack gap-2">
-                        {draftsWithLines.map((draft, index) => {
-                          const pieces = (draft.lines || []).reduce(
-                            (sum, line) => sum + Number(line.quantity || 1),
-                            0
-                          );
-                          return (
-                            <div key={draft.id} className="border rounded p-3">
-                              <div className="d-flex flex-wrap justify-content-between gap-2 mb-2">
-                                <div>
-                                  <div className="fw-semibold">
-                                    {(draft.name || "").trim() ||
-                                      (draft.place || "").trim() ||
-                                      `Carrito ${index + 1}`}
-                                  </div>
-                                  <div className="small text-secondary">
-                                    {(draft.place || "").trim()
-                                      ? `Obra ${draft.place}`
-                                      : "Sin obra todavía"}
-                                    {draft.pickup_person ? ` · Lo busca ${draft.pickup_person}` : ""}
-                                    {` · ${pieces} unidad(es)`}
-                                  </div>
-                                  {draft.note && <div className="small">{draft.note}</div>}
+                        {draftsWithLines.map((draft, index) => (
+                          <div key={draft.id} className="border rounded p-3">
+                            <div className="d-flex flex-wrap justify-content-between gap-2 mb-2">
+                              <div>
+                                <div className="fw-semibold">{draftDisplayName(draft, index)}</div>
+                                <div className="small text-secondary">
+                                  {(draft.place || "").trim() ? `Obra ${draft.place}` : "Sin obra"}
+                                  {` · ${draftPiecesCount(draft)} unidad(es)`}
                                 </div>
-                                <button
-                                  type="button"
-                                  className="btn btn-sm btn-primary"
-                                  onClick={() => {
-                                    setActiveDraftId(draft.id);
-                                    setTab("armar");
-                                  }}
-                                >
-                                  Seguir armando
-                                </button>
                               </div>
-                              <div className="small">
-                                {draft.lines.map((line, lineIndex) => (
-                                  <div key={`${line.itemId}-${line.code}-${lineIndex}`}>
-                                    {line.code
-                                      ? `${line.code} · ${line.label || ""}`
-                                      : `${line.label || `Ítem ${line.itemId}`} × ${line.quantity}`}
-                                  </div>
-                                ))}
-                              </div>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-primary"
+                                onClick={() => {
+                                  setActiveDraftId(draft.id);
+                                  setTab("armar");
+                                }}
+                              >
+                                Seguir armando
+                              </button>
                             </div>
-                          );
-                        })}
+                            <div className="small">
+                              {draft.lines.map((line, i) => (
+                                <div key={`${line.itemId}-${line.code}-${i}`}>
+                                  {line.code
+                                    ? `${line.code} · ${line.label || ""}`
+                                    : `${line.label || `Ítem ${line.itemId}`} × ${line.quantity} (sin código)`}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
-
                   <div>
                     <div className="fw-semibold mb-2">Listos para retirar</div>
                     {trips.length === 0 ? (
@@ -1006,18 +862,19 @@ const PreparadosModal = ({
                                 <div className="fw-semibold">{trip.place}</div>
                                 <div className="small text-secondary">
                                   Preparó {trip.prepared_by}
-                                  {trip.pickup_person ? ` · Lo busca ${trip.pickup_person}` : " · Sin persona todavía"}
-                                  {" · "}
-                                  {trip.units_count} ítem{trip.units_count === 1 ? "" : "s"}
+                                  {trip.pickup_person ? ` · Lo busca ${trip.pickup_person}` : " · Sin persona"}
+                                  {` · ${trip.units_count} ítem(s)`}
                                 </div>
-                                {trip.note && <div className="small">{trip.note}</div>}
                               </div>
-                              <div className="d-flex flex-wrap gap-2">
+                              <div className="d-flex gap-2">
                                 <button
                                   type="button"
                                   className="btn btn-sm btn-success"
                                   disabled={saving}
-                                  onClick={() => startConfirm(trip)}
+                                  onClick={() => {
+                                    setConfirmId(trip.id);
+                                    setConfirmPerson(trip.pickup_person || "");
+                                  }}
                                 >
                                   Retirar
                                 </button>
@@ -1034,7 +891,9 @@ const PreparadosModal = ({
                             <div className="small">
                               {(trip.lines || []).map((line) => (
                                 <div key={line.id}>
-                                  {line.code ? `${line.code} · ${line.label}` : `${line.label} × ${line.quantity}`}
+                                  {line.code
+                                    ? `${line.code} · ${line.label}`
+                                    : `${line.label} × ${line.quantity} (sin código)`}
                                 </div>
                               ))}
                             </div>
@@ -1044,14 +903,9 @@ const PreparadosModal = ({
                                 <PersonPicker value={confirmPerson} onChange={setConfirmPerson} disabled={saving} />
                                 <div className="d-flex gap-2 mt-2">
                                   <button type="button" className="btn btn-sm btn-success" disabled={saving} onClick={applyConfirm}>
-                                    {saving ? "Retirando…" : "Confirmar retiro"}
+                                    Confirmar retiro
                                   </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-sm btn-outline-secondary"
-                                    disabled={saving}
-                                    onClick={() => setConfirmId(null)}
-                                  >
+                                  <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setConfirmId(null)}>
                                     Cancelar
                                   </button>
                                 </div>
