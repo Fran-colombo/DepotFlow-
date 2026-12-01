@@ -223,9 +223,9 @@ export const MANUAL_SECTIONS = [
           { type: "steps", items: [
             "Desde Productos tocá **Preparar** / **Preparar para retirar**. Si el producto lleva códigos, elegís **cuántas** y marcás los códigos en depósito. Si es por cantidad, entra al carrito y ahí cambiás el número (por ejemplo 10).",
             "También podés sumar una pieza desde el detalle: **Movimientos → Preparar para retirar**.",
-            "En el carrito elegí la **obra** (obligatoria). Quién lo busca puede quedar vacío.",
-            "Podés tener **varios carritos a medio armar** (por ejemplo dos obras): usá **Nuevo carrito** y cambiá entre ellos. El botón **Preparados** de arriba abre los **Listos**, no inventa un carrito vacío.",
-            "Cuando el carrito esté completo, tocá **Preparar para retirar** para dejarlo listo.",
+            "En el carrito poné un **nombre** (ej. p/ Thedy), elegí la **obra** (obligatoria). Quién lo busca puede quedar vacío.",
+            "Podés tener **varios carritos a medio armar**: usá **Nuevo carrito** y cambiá entre ellos. **Preparados** muestra **En preparación** y **Listos**. Las acciones importantes piden confirmación.",
+            "Con códigos se ve cuántas piezas llevás y la lista de códigos. Con cantidad, el número se edita en el carrito. Cuando esté completo, tocá **Preparar para retirar**.",
             "Cuando lo buscan, en **Preparados → Listos** tocá **Retirar**, completá la persona si faltaba y confirmá. Si no se lleva, **Deshacer**.",
           ] },
           { type: "p", text: "Al confirmar se registra el retiro real (como un viaje normal) y aparece en el Historial." },
