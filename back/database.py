@@ -611,6 +611,7 @@ def ensure_inventory_schema():
             CREATE TABLE IF NOT EXISTS prepared_trips (
                 id INTEGER NOT NULL PRIMARY KEY,
                 place VARCHAR NOT NULL,
+                name VARCHAR,
                 prepared_by VARCHAR NOT NULL,
                 pickup_person VARCHAR,
                 note VARCHAR,
@@ -646,6 +647,10 @@ def ensure_inventory_schema():
         conn.execute(text(
             "CREATE INDEX IF NOT EXISTS ix_prepared_trip_lines_item_id ON prepared_trip_lines (item_id)"
         ))
+
+    if _column_exists("prepared_trips", "id") and not _column_exists("prepared_trips", "name"):
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE prepared_trips ADD COLUMN name VARCHAR"))
 
 
 def ensure_phone_unique_index():

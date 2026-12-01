@@ -10,9 +10,16 @@ export const newDraft = (name = "") => ({
   lines: [],
 });
 
+export const tripTitle = (trip) => {
+  const name = (trip?.name || "").trim();
+  const place = (trip?.place || "").trim();
+  if (name && place) return `${name} - ${place}`;
+  return name || place || "Carrito";
+};
+
 export const draftFromTrip = (trip) => {
   const place = (trip?.place || "").trim();
-  const draft = newDraft(place);
+  const draft = newDraft((trip?.name || "").trim() || place);
   draft.tripId = trip?.id || null;
   draft.place = place;
   draft.pickup_person = trip?.pickup_person || "";

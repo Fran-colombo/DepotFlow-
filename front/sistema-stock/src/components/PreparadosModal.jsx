@@ -22,6 +22,7 @@ import {
   loadPreparadosDrafts,
   newDraft,
   draftFromTrip,
+  tripTitle,
   savePreparadosDrafts,
 } from "../utils/preparadosDrafts";
 
@@ -852,10 +853,9 @@ const PreparadosModal = ({
                           <div key={draft.id} className="border rounded p-3">
                             <div className="d-flex flex-wrap justify-content-between gap-2 mb-2">
                               <div>
-                                <div className="fw-semibold">{draftDisplayName(draft, index)}</div>
+                                <div className="fw-semibold">{tripTitle(draft)}</div>
                                 <div className="small text-secondary">
-                                  {(draft.place || "").trim() ? `Obra ${draft.place}` : "Sin obra"}
-                                  {` · ${draftPiecesCount(draft)} unidad(es)`}
+                                  {`${draftPiecesCount(draft)} unidad(es)`}
                                 </div>
                               </div>
                               <button
@@ -885,7 +885,7 @@ const PreparadosModal = ({
                           <div key={trip.id} className="border rounded p-3">
                             <div className="d-flex flex-wrap justify-content-between gap-2 mb-2">
                               <div>
-                                <div className="fw-semibold">{trip.place}</div>
+                                <div className="fw-semibold">{tripTitle(trip)}</div>
                                 <div className="small text-secondary">
                                   Preparó {trip.prepared_by}
                                   {trip.pickup_person ? ` · Lo busca ${trip.pickup_person}` : " · Sin persona"}

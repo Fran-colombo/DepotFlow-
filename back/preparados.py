@@ -31,6 +31,7 @@ class PreparedLineDTO(BaseModel):
 
 class PreparedCreateDTO(BaseModel):
     place: str
+    name: Optional[str] = None
     pickup_person: Optional[str] = None
     note: Optional[str] = None
     lines: List[PreparedLineDTO]
@@ -40,6 +41,7 @@ class PreparedUpdateDTO(BaseModel):
     pickup_person: Optional[str] = None
     note: Optional[str] = None
     place: Optional[str] = None
+    name: Optional[str] = None
     lines: Optional[List[PreparedLineDTO]] = None
 
 
@@ -65,6 +67,7 @@ def _serialize_trip(trip: models.PreparedTrip) -> dict:
     return {
         "id": trip.id,
         "place": trip.place,
+        "name": trip.name or "",
         "prepared_by": trip.prepared_by,
         "pickup_person": trip.pickup_person or "",
         "note": trip.note or "",
@@ -242,9 +245,11 @@ def create_preparado(
     user_name = get_user_name_by_id(db, user_id)
     pickup = (dto.pickup_person or "").strip() or None
     note = (dto.note or "").strip() or None
+    name = (dto.name or "").strip() or None
 
     trip = models.PreparedTrip(
         place=place,
+        name=name,
         prepared_by=user_name,
         pickup_person=pickup,
         note=note,
@@ -281,6 +286,8 @@ def update_preparado(
             trip.note = (dto.note or "").strip() or None
         if dto.place is not None:
             trip.place = require_active_obra(db, dto.place)
+        if dto.name is not None:
+            trip.name = (dto.name or "").strip() or None
         if dto.lines is not None:
             if not dto.lines:
                 raise HTTPException(status_code=400, detail="Agregá al menos una línea")

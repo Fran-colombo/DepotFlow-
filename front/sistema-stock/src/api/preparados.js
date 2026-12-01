@@ -16,6 +16,7 @@ export function createPreparado(data) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       place: data.place,
+      name: data.name || undefined,
       pickup_person: data.pickup_person || undefined,
       note: data.note || undefined,
       lines: (data.lines || []).map((line) => ({
@@ -35,6 +36,7 @@ export function updatePreparado(tripId, data) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       place: data.place || undefined,
+      name: data.name,
       pickup_person: data.pickup_person,
       note: data.note,
       lines: Array.isArray(data.lines)

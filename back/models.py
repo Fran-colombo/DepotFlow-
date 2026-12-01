@@ -383,6 +383,7 @@ class PreparedTrip(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     place = Column(String, nullable=False, index=True)
+    name = Column(String, nullable=True)
     prepared_by = Column(String, nullable=False)
     pickup_person = Column(String, nullable=True)
     note = Column(String, nullable=True)
