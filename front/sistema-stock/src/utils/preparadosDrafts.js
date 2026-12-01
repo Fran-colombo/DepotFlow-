@@ -44,3 +44,48 @@ export const draftDisplayName = (draft, index = 0) => {
 
 export const draftPiecesCount = (draft) =>
   (draft?.lines || []).reduce((sum, line) => sum + Number(line.quantity || 1), 0);
+
+export const lineDetailName = (line) => {
+  const label = (line?.label || "").trim();
+  if (line?.code && label && label !== line.code) return label;
+  if (!line?.code && label) return label;
+  return "";
+};
+
+export const summarizeSameItem = (lines) => {
+  const list = lines || [];
+  const total = list.reduce((sum, line) => sum + Number(line.quantity || 1), 0);
+  const pieceName = list.map(lineDetailName).find((name) => name && list.some((line) => line.code && lineDetailName(line) === name));
+  const anyName = pieceName || list.map(lineDetailName).find(Boolean) || "producto";
+  const codes = list.filter((line) => line.code).map((line) => (
+    lineDetailName(line) && lineDetailName(line) !== anyName
+      ? `${lineDetailName(line)} (${line.code})`
+      : line.code
+  ));
+  return { total, name: anyName, codes };
+};
+
+export const describeLine = (line) => {
+  const qty = Number(line?.quantity || 1);
+  const name = lineDetailName(line);
+  if (line?.code) {
+    return name ? `${name} (${line.code})` : line.code;
+  }
+  return `${qty} × ${name || "producto"}`;
+};
+
+export const describeDraftContents = (draft) => {
+  const lines = draft?.lines || [];
+  if (!lines.length) return "todavía vacío";
+  const groups = new Map();
+  lines.forEach((line) => {
+    const key = line.itemId ?? line.label;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(line);
+  });
+  return [...groups.values()].map((group) => {
+    const { total, name, codes } = summarizeSameItem(group);
+    const extra = codes.length ? ` (${codes.join(", ")})` : "";
+    return `${total} × ${name}${extra}`;
+  }).join(", ");
+};

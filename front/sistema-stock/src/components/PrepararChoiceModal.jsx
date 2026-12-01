@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
+  describeDraftContents,
   draftDisplayName,
-  draftPiecesCount,
   loadPreparadosDrafts,
   newDraft,
   savePreparadosDrafts,
@@ -10,44 +10,39 @@ import {
 const PrepararChoiceModal = ({ open, item, onClose, onChosen }) => {
   const [drafts, setDrafts] = useState([]);
   const [newName, setNewName] = useState("");
-  const [mode, setMode] = useState("new"); // new | existing
+  const [mode, setMode] = useState("new");
   const [selectedId, setSelectedId] = useState(null);
 
   useEffect(() => {
     if (!open) return;
     const stored = loadPreparadosDrafts();
-    const withLines = (stored.drafts || []).filter((d) => (d.lines || []).length > 0 || d.name || d.place);
     const all = stored.drafts || [];
-    setDrafts(all);
-    setSelectedId(stored.activeDraftId || all[0]?.id || null);
-    setMode(withLines.length ? "existing" : "new");
+    const usable = all.filter((d) => (d.lines || []).length > 0 || (d.name || "").trim() || (d.place || "").trim());
+    setDrafts(usable);
+    setSelectedId(usable.find((d) => d.id === stored.activeDraftId)?.id || usable[0]?.id || null);
+    setMode(usable.length ? "existing" : "new");
     setNewName("");
   }, [open, item?.id]);
 
   if (!open || !item) return null;
 
   const confirm = () => {
+    const stored = loadPreparadosDrafts();
     let draftId = selectedId;
-    let draftsNext = [...drafts];
-
     if (mode === "new") {
       const draft = newDraft(newName.trim());
-      draftsNext = [...draftsNext, draft];
       draftId = draft.id;
-      savePreparadosDrafts(draftsNext, draftId);
+      savePreparadosDrafts([...stored.drafts, draft], draftId);
     } else {
       if (!draftId) return;
-      savePreparadosDrafts(draftsNext, draftId);
+      savePreparadosDrafts(stored.drafts, draftId);
     }
-
     onChosen?.({
       item,
       draftId,
       cartName: mode === "new" ? newName.trim() : undefined,
     });
   };
-
-  const existing = drafts.filter((d) => d.id);
 
   return (
     <div
@@ -63,72 +58,53 @@ const PrepararChoiceModal = ({ open, item, onClose, onChosen }) => {
             <button type="button" className="btn-close" aria-label="Cerrar" onClick={onClose} />
           </div>
           <div className="modal-body">
-            <p className="mb-2">
-              Vas a armar lo de <strong>{item.name}</strong> para que lo busquen después.
-              Al preparar, el stock queda <strong>reservado</strong> hasta confirmar el retiro o deshacer.
+            <p className="mb-3">
+              Apartás lo que se van a llevar de <strong>{item.name}</strong>.
+              Queda reservado hasta que lo retiren o lo deshagas.
             </p>
-            <p className="small text-secondary mb-3">
-              Podés crear un carrito nuevo o sumar este producto a uno que ya estés armando.
-            </p>
-
-            <div className="vstack gap-2 mb-3">
+            <div className="fw-semibold mb-2">¿A qué carrito?</div>
+            <div className="vstack gap-2">
               <label className="border rounded p-2 mb-0 d-flex gap-2 align-items-start">
-                <input
-                  type="radio"
-                  className="mt-1"
-                  checked={mode === "new"}
-                  onChange={() => setMode("new")}
-                />
+                <input type="radio" className="mt-1" checked={mode === "new"} onChange={() => setMode("new")} />
                 <span className="flex-grow-1">
-                  <span className="fw-semibold d-block">Armar carrito nuevo</span>
+                  <span className="fw-semibold d-block">Carrito nuevo</span>
                   <input
                     className="form-control form-control-sm mt-2"
-                    placeholder="Nombre (ej. p/ Thedy)"
+                    placeholder="Nombre, ej. p/ Thedy"
                     value={newName}
-                    disabled={mode !== "new"}
                     onChange={(e) => setNewName(e.target.value)}
                     onFocus={() => setMode("new")}
                   />
                 </span>
               </label>
-
-              <label className="border rounded p-2 mb-0 d-flex gap-2 align-items-start">
-                <input
-                  type="radio"
-                  className="mt-1"
-                  checked={mode === "existing"}
-                  disabled={!existing.length}
-                  onChange={() => setMode("existing")}
-                />
-                <span className="flex-grow-1">
-                  <span className="fw-semibold d-block">Sumar a un carrito existente</span>
-                  {!existing.length ? (
-                    <span className="small text-secondary">Todavía no hay carritos a medio armar.</span>
-                  ) : (
-                    <div className="vstack gap-1 mt-2">
-                      {existing.map((draft, index) => (
-                        <label key={draft.id} className="d-flex align-items-center gap-2 small mb-0">
-                          <input
-                            type="radio"
-                            name="prep-draft"
-                            checked={mode === "existing" && selectedId === draft.id}
-                            disabled={mode !== "existing"}
-                            onChange={() => {
-                              setMode("existing");
-                              setSelectedId(draft.id);
-                            }}
-                          />
-                          <span>
-                            {draftDisplayName(draft, index)}
-                            {(draft.place || "").trim() ? ` · ${draft.place}` : ""}
-                            {` · ${draftPiecesCount(draft)} u.`}
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                </span>
-              </label>
+              {drafts.length === 0 ? (
+                <div className="small text-secondary">No hay otro carrito armado.</div>
+              ) : (
+                drafts.map((draft, index) => {
+                  const place = (draft.place || "").trim();
+                  return (
+                    <label key={draft.id} className="border rounded p-2 mb-0 d-flex gap-2 align-items-start">
+                      <input
+                        type="radio"
+                        className="mt-1"
+                        checked={mode === "existing" && selectedId === draft.id}
+                        onChange={() => {
+                          setMode("existing");
+                          setSelectedId(draft.id);
+                        }}
+                      />
+                      <span>
+                        <span className="fw-semibold d-block">{draftDisplayName(draft, index)}</span>
+                        <span className="small text-secondary d-block">
+                          {place ? `Obra ${place}` : "Sin obra todavía"}
+                          {" · ya lleva: "}
+                          {describeDraftContents(draft)}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })
+              )}
             </div>
           </div>
           <div className="modal-footer">

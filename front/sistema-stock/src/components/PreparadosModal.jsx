@@ -14,6 +14,8 @@ import NumberInput from "./NumberInput";
 import FeedbackModal from "./FeedbackModal";
 import PreparadoItemPicker from "./PreparadoItemPicker";
 import {
+  describeDraftContents,
+  summarizeSameItem,
   draftDisplayName,
   draftPiecesCount,
   loadPreparadosDrafts,
@@ -139,47 +141,13 @@ const PreparadosModal = ({
     const map = new Map();
     drafts.forEach((draft) => {
       (draft.lines || []).forEach((line) => {
-        if (line.code || line.unitId) return;
-        map.set(line.itemId, (map.get(line.itemId) || 0) + Number(line.quantity || 0));
+        map.set(line.itemId, (map.get(line.itemId) || 0) + Number(line.quantity || 1));
       });
     });
     return map;
   }, [drafts]);
 
   const activePiecesCount = activeDraft ? draftPiecesCount(activeDraft) : 0;
-
-  const groupedActiveLines = useMemo(() => {
-    if (!activeDraft?.lines?.length) return [];
-    const groups = [];
-    const indexByKey = new Map();
-    activeDraft.lines.forEach((line, index) => {
-      if (line.code || line.unitId) {
-        const key = `u:${line.itemId}`;
-        if (!indexByKey.has(key)) {
-          indexByKey.set(key, groups.length);
-          groups.push({
-            type: "codes",
-            itemId: line.itemId,
-            label: line.label || line.code || `Ítem ${line.itemId}`,
-            lines: [],
-            indexes: [],
-          });
-        }
-        const group = groups[indexByKey.get(key)];
-        group.lines.push(line);
-        group.indexes.push(index);
-      } else {
-        groups.push({
-          type: "qty",
-          itemId: line.itemId,
-          label: line.label || `Ítem ${line.itemId}`,
-          line,
-          index,
-        });
-      }
-    });
-    return groups;
-  }, [activeDraft]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -284,6 +252,7 @@ const PreparadosModal = ({
     setPickingItem({
       itemId: pickItem.itemId || pickItem.id,
       label: pickItem.label || pickItem.name || "",
+      actualAmount: pickItem.actualAmount,
     });
     onPickConsumed?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -325,9 +294,8 @@ const PreparadosModal = ({
             type: "item",
             itemId: item.id,
             label: item.name,
-            subtitle: item.track_units
-              ? `Subcategoría · ${item.actualAmount ?? 0} en depósito · con códigos`
-              : `Subcategoría · ${item.actualAmount ?? 0} en depósito · por cantidad`,
+            subtitle: `Hay ${item.actualAmount ?? 0} en depósito`,
+            actualAmount: item.actualAmount,
             trackUnits: Boolean(item.track_units),
           });
         });
@@ -432,14 +400,12 @@ const PreparadosModal = ({
       return;
     }
     const pieces = draftPiecesCount(draft);
-    const coded = draft.lines.filter((l) => l.code || l.unitId).length;
-    const qty = draft.lines.filter((l) => !l.code && !l.unitId).reduce((s, l) => s + Number(l.quantity || 0), 0);
     const ok = await askConfirm({
       title: "Preparar para retirar",
       message:
-        `Carrito "${draftDisplayName(draft)}" → obra ${draft.place}.\n` +
-        `${coded} con código + ${qty} por cantidad = ${pieces} unidad(es).\n\n` +
-        "El stock queda reservado hasta retirar o deshacer. ¿Continuar?",
+        `Carrito "${draftDisplayName(draft)}", obra ${draft.place}.\n` +
+        `Te llevás ${pieces}: ${describeDraftContents(draft)}.\n\n` +
+        "Queda reservado hasta que lo retiren o lo deshagas. ¿Continuar?",
       confirmLabel: "Preparar para retirar",
       danger: true,
     });
@@ -537,7 +503,11 @@ const PreparadosModal = ({
       setDrafts((current) => [...current, draft]);
       setActiveDraftId(draft.id);
     }
-    setPickingItem({ itemId: hit.itemId, label: hit.label || "" });
+    setPickingItem({
+      itemId: hit.itemId,
+      label: hit.label || "",
+      actualAmount: hit.actualAmount,
+    });
   };
 
   return (
@@ -594,8 +564,7 @@ const PreparadosModal = ({
               {tab === "armar" ? (
                 <>
                   <p className="text-secondary small mb-3">
-                    Nombrá el carrito, elegí obra y buscá acá productos o códigos para sumar.
-                    Las piezas con código y la cantidad sin código se cargan por separado.
+                    Poné el nombre, la obra y buscá qué sumar. Después escribís cuántos te llevás.
                   </p>
 
                   <div className="d-flex flex-wrap gap-2 align-items-center mb-3">
@@ -606,7 +575,7 @@ const PreparadosModal = ({
                         className={`btn btn-sm ${draft.id === activeDraftId ? "btn-secondary" : "btn-outline-secondary"}`}
                         onClick={() => setActiveDraftId(draft.id)}
                       >
-                        {draftDisplayName(draft, index)} ({draftPiecesCount(draft)})
+                        {draftDisplayName(draft, index)} · {draftPiecesCount(draft)}
                       </button>
                     ))}
                     <button type="button" className="btn btn-sm btn-outline-primary" onClick={createNewCart}>
@@ -618,6 +587,11 @@ const PreparadosModal = ({
                       </button>
                     )}
                   </div>
+                  {activeDraft && (
+                    <div className="small text-secondary mb-3">
+                      Ya lleva: {describeDraftContents(activeDraft)}
+                    </div>
+                  )}
 
                   <div className="mb-3">
                     <label className="form-label">Buscar para sumar al carrito</label>
@@ -650,9 +624,10 @@ const PreparadosModal = ({
                     <PreparadoItemPicker
                       itemId={pickingItem.itemId}
                       itemLabel={pickingItem.label}
+                      depotAmount={pickingItem.actualAmount}
+                      alreadyReserved={reservedQtyByItem.get(pickingItem.itemId) || 0}
                       takenUnitIds={takenAcrossDrafts.takenUnitIds}
                       takenCodes={takenAcrossDrafts.takenCodes}
-                      reservedQtyForItem={reservedQtyByItem.get(pickingItem.itemId) || 0}
                       askConfirm={askConfirm}
                       onCancel={() => setPickingItem(null)}
                       onConfirm={(lines) => addLinesToActive(lines)}
@@ -709,95 +684,74 @@ const PreparadosModal = ({
                           </div>
                         ) : (
                           <div className="vstack gap-2">
-                            {groupedActiveLines.map((group) => {
-                              if (group.type === "qty") {
+                            {(() => {
+                              const buckets = new Map();
+                              activeDraft.lines.forEach((line, index) => {
+                                const key = line.itemId ?? line.label;
+                                if (!buckets.has(key)) buckets.set(key, { lines: [], indexes: [] });
+                                buckets.get(key).lines.push(line);
+                                buckets.get(key).indexes.push(index);
+                              });
+                              return [...buckets.values()].map((bucket) => {
+                                const summary = summarizeSameItem(bucket.lines);
+                                const qtyIndex = bucket.indexes.find((index) => !activeDraft.lines[index].code && !activeDraft.lines[index].unitId);
+                                const codedCount = bucket.lines.filter((line) => line.code || line.unitId).length;
                                 return (
-                                  <div key={`qty-${group.index}`} className="border rounded p-2">
+                                  <div key={bucket.indexes[0]} className="border rounded p-2">
                                     <div className="d-flex justify-content-between gap-2">
                                       <div>
-                                        <div className="fw-semibold">{group.label}</div>
-                                        <div className="small text-secondary">Cantidad sin código (subcategoría)</div>
+                                        <div className="fw-semibold">{summary.total} × {summary.name}</div>
+                                        {summary.codes.length > 0 && (
+                                          <div className="small text-secondary">
+                                            {summary.codes.join(", ")}
+                                          </div>
+                                        )}
                                       </div>
-                                      <button
-                                        type="button"
-                                        className="btn btn-sm btn-outline-secondary"
-                                        onClick={() => removeLineIndexes([group.index], group.label)}
-                                      >
-                                        Quitar
-                                      </button>
-                                    </div>
-                                    <div className="mt-2" style={{ maxWidth: 140 }}>
-                                      <label className="form-label small mb-1">Cantidad</label>
-                                      <NumberInput
-                                        className="form-control form-control-sm"
-                                        min="1"
-                                        value={group.line.quantity}
-                                        onChange={(e) => {
-                                          const quantity = e.target.value;
-                                          updateActive({
-                                            lines: activeDraft.lines.map((row, i) =>
-                                              i === group.index ? { ...row, quantity } : row
-                                            ),
-                                          });
-                                        }}
-                                      />
-                                    </div>
-                                  </div>
-                                );
-                              }
-                              return (
-                                <div key={`codes-${group.itemId}-${group.indexes[0]}`} className="border rounded p-2">
-                                  <div className="d-flex justify-content-between gap-2 mb-1">
-                                    <div>
-                                      <div className="fw-semibold">{group.label}</div>
-                                      <div className="small text-secondary">
-                                        Piezas con código: <strong>{group.lines.length}</strong>
-                                      </div>
-                                    </div>
-                                    <div className="d-flex flex-wrap gap-1">
-                                      <button
-                                        type="button"
-                                        className="btn btn-sm btn-outline-primary"
-                                        onClick={() =>
-                                          setPickingItem({ itemId: group.itemId, label: group.label })
-                                        }
-                                      >
-                                        Sumar más
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="btn btn-sm btn-outline-secondary"
-                                        onClick={() =>
-                                          removeLineIndexes(
-                                            group.indexes,
-                                            `${group.label} (${group.lines.length})`
-                                          )
-                                        }
-                                      >
-                                        Quitar todas
-                                      </button>
-                                    </div>
-                                  </div>
-                                  <ul className="small mb-0 ps-3">
-                                    {group.lines.map((line, i) => (
-                                      <li key={`${line.code}-${group.indexes[i]}`}>
-                                        {line.code}
-                                        {line.label ? ` · ${line.label}` : ""}{" "}
+                                      <div className="d-flex gap-1">
                                         <button
                                           type="button"
-                                          className="btn btn-link btn-sm p-0 align-baseline"
+                                          className="btn btn-sm btn-outline-primary"
                                           onClick={() =>
-                                            removeLineIndexes([group.indexes[i]], line.code || line.label)
+                                            setPickingItem({
+                                              itemId: bucket.lines[0].itemId,
+                                              label: summary.name,
+                                            })
                                           }
                                         >
-                                          quitar
+                                          Sumar más
                                         </button>
-                                      </li>
-                                    ))}
-                                  </ul>
-                                </div>
-                              );
-                            })}
+                                        <button
+                                          type="button"
+                                          className="btn btn-sm btn-outline-secondary"
+                                          onClick={() => removeLineIndexes(bucket.indexes, `${summary.total} × ${summary.name}`)}
+                                        >
+                                          Quitar
+                                        </button>
+                                      </div>
+                                    </div>
+                                    {qtyIndex != null && (
+                                      <div className="mt-2" style={{ maxWidth: 140 }}>
+                                        <label className="form-label small mb-1">Cantidad</label>
+                                        <NumberInput
+                                          className="form-control form-control-sm"
+                                          min={Math.max(1, codedCount)}
+                                          value={summary.total}
+                                          onChange={(e) => {
+                                            const nextTotal = Math.max(codedCount, Number(e.target.value) || codedCount);
+                                            const nextQty = Math.max(0, nextTotal - codedCount);
+                                            updateActive({
+                                              lines: activeDraft.lines
+                                                .map((row, i) => (i === qtyIndex ? { ...row, quantity: nextQty, label: summary.name } : row))
+                                                .filter((row) => row.code || row.unitId || Number(row.quantity) > 0),
+                                            });
+                                          }}
+                                        />
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              });
+                            })()}
                           </div>
                         )}
                       </div>
@@ -835,15 +789,7 @@ const PreparadosModal = ({
                                 Seguir armando
                               </button>
                             </div>
-                            <div className="small">
-                              {draft.lines.map((line, i) => (
-                                <div key={`${line.itemId}-${line.code}-${i}`}>
-                                  {line.code
-                                    ? `${line.code} · ${line.label || ""}`
-                                    : `${line.label || `Ítem ${line.itemId}`} × ${line.quantity} (sin código)`}
-                                </div>
-                              ))}
-                            </div>
+                            <div className="small">{describeDraftContents(draft)}</div>
                           </div>
                         ))}
                       </div>
@@ -888,15 +834,7 @@ const PreparadosModal = ({
                                 </button>
                               </div>
                             </div>
-                            <div className="small">
-                              {(trip.lines || []).map((line) => (
-                                <div key={line.id}>
-                                  {line.code
-                                    ? `${line.code} · ${line.label}`
-                                    : `${line.label} × ${line.quantity} (sin código)`}
-                                </div>
-                              ))}
-                            </div>
+                            <div className="small">{describeDraftContents({ lines: trip.lines || [] })}</div>
                             {confirmId === trip.id && (
                               <div className="border-top pt-2 mt-2">
                                 <label className="form-label">Quién lo retira</label>

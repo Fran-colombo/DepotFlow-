@@ -1244,6 +1244,7 @@ const Items = () => {
             itemId: item.id,
             label: item.name,
             name: item.name,
+            actualAmount: item.actualAmount,
             draftId,
             cartName,
           });
