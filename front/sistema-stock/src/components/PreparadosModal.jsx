@@ -128,6 +128,7 @@ const PreparadosModal = ({
   const [confirmPerson, setConfirmPerson] = useState("");
   const [confirm, setConfirm] = useState(null);
   const [pickingItem, setPickingItem] = useState(null);
+  const [hydrated, setHydrated] = useState(false);
 
   const [searchQ, setSearchQ] = useState("");
   const [searching, setSearching] = useState(false);
@@ -144,10 +145,7 @@ const PreparadosModal = ({
     [drafts]
   );
 
-  const visibleDrafts = useMemo(() => {
-    const list = drafts.filter((draft) => draft.id === activeDraftId || (draft.lines || []).length > 0);
-    return list.length ? list : drafts;
-  }, [drafts, activeDraftId]);
+  const visibleDrafts = drafts;
 
   const takenAcrossDrafts = useMemo(() => {
     const takenUnitIds = new Set();
@@ -174,9 +172,9 @@ const PreparadosModal = ({
   const activePiecesCount = activeDraft ? draftPiecesCount(activeDraft) : 0;
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !hydrated) return;
     savePreparadosDrafts(drafts, activeDraftId);
-  }, [isOpen, drafts, activeDraftId]);
+  }, [isOpen, hydrated, drafts, activeDraftId]);
 
   const askConfirm = (opts) =>
     new Promise((resolve) => {
@@ -196,23 +194,28 @@ const PreparadosModal = ({
   };
 
   const ensureDraft = (preferredId, updater) => {
-    let createdId = null;
+    let ensuredId = preferredId || activeDraftId || null;
     setDrafts((current) => {
       const list = [...current];
-      let index = list.findIndex((row) => row.id === (preferredId || activeDraftId));
+      const want = preferredId || activeDraftId;
+      let index = want ? list.findIndex((row) => row.id === want) : -1;
+      if (index < 0 && !want && list.length) {
+        index = 0;
+        ensuredId = list[0].id;
+      }
       if (index < 0) {
         const draft = newDraft();
+        if (want) draft.id = want;
         list.push(draft);
         index = list.length - 1;
-        createdId = draft.id;
+        ensuredId = draft.id;
       }
       if (typeof updater === "function") {
         list[index] = updater(list[index]);
       }
       return list;
     });
-    if (createdId) setActiveDraftId(createdId);
-    else if (preferredId) setActiveDraftId(preferredId);
+    if (ensuredId) setActiveDraftId(ensuredId);
   };
 
   const load = async () => {
@@ -231,11 +234,15 @@ const PreparadosModal = ({
   };
 
   useEffect(() => {
-    if (!isOpen) return undefined;
+    if (!isOpen) {
+      setHydrated(false);
+      return undefined;
+    }
     const snapshot = loadPreparadosDrafts();
     setDrafts(snapshot.drafts);
     const focus = focusDraftId || snapshot.activeDraftId;
     setActiveDraftId(focus);
+    setHydrated(true);
     getObras()
       .then((data) => setObras(Array.isArray(data) ? data : []))
       .catch(() => setObras([]));
@@ -252,27 +259,24 @@ const PreparadosModal = ({
   }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !hydrated) return;
     if (!Array.isArray(draftLines) || !draftLines.length) return;
-    ensureDraft(activeDraftId, (draft) => ({
+    ensureDraft(focusDraftId || activeDraftId, (draft) => ({
       ...draft,
       lines: mergeLines(draft.lines || [], draftLines),
     }));
     setTab("armar");
     onDraftConsumed?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, draftLines]);
+  }, [isOpen, hydrated, draftLines]);
 
   useEffect(() => {
-    if (!isOpen || !pickItem) return;
+    if (!isOpen || !hydrated || !pickItem) return;
     setTab("armar");
-    if (pickItem.draftId) setActiveDraftId(pickItem.draftId);
-    if (pickItem.cartName) {
-      ensureDraft(pickItem.draftId || activeDraftId, (draft) => ({
-        ...draft,
-        name: draft.name || pickItem.cartName,
-      }));
-    }
+    ensureDraft(pickItem.draftId, (draft) => ({
+      ...draft,
+      name: draft.name || pickItem.cartName || "",
+    }));
     setPickingItem({
       itemId: pickItem.itemId || pickItem.id,
       label: pickItem.label || pickItem.name || "",
@@ -282,7 +286,7 @@ const PreparadosModal = ({
     });
     onPickConsumed?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, pickItem]);
+  }, [isOpen, hydrated, pickItem]);
 
   useEffect(() => {
     if (!isOpen || tab !== "armar") return undefined;
@@ -511,10 +515,10 @@ const PreparadosModal = ({
 
   const handleClose = async () => {
     if (saving) return;
-    if (draftsWithLines.length > 0) {
+    if (drafts.length > 0) {
       const ok = await askConfirm({
         title: "Cerrar preparados",
-        message: `Tenés ${draftsWithLines.length} carrito(s) a medio armar (se guardan en esta sesión). ¿Cerrar?`,
+        message: `Tenés ${drafts.length} carrito(s) a medio armar (se guardan en esta sesión). ¿Cerrar?`,
         confirmLabel: "Cerrar",
       });
       if (!ok) return;
@@ -529,6 +533,9 @@ const PreparadosModal = ({
       setDrafts((current) => [...current, draft]);
       setActiveDraftId(draft.id);
     }
+    setSearchQ("");
+    setSearchHits([]);
+    setSearchError("");
     setPickingItem({
       itemId: hit.itemId,
       label: hit.label || "",
@@ -556,7 +563,7 @@ const PreparadosModal = ({
                 <h5 className="modal-title mb-0">Preparados para retirar</h5>
                 <div className="small text-secondary">
                   {readyCount} listo{readyCount === 1 ? "" : "s"}
-                  {draftsWithLines.length > 0 ? ` · ${draftsWithLines.length} a medio armar` : ""}
+                  {drafts.length > 0 ? ` · ${drafts.length} a medio armar` : ""}
                 </div>
               </div>
               <button type="button" className="btn-close" disabled={saving} onClick={handleClose} aria-label="Cerrar" />
@@ -569,21 +576,23 @@ const PreparadosModal = ({
                   onClick={() => setTab("lista")}
                 >
                   Listos / en preparación
-                  {draftsWithLines.length > 0 ? ` (${draftsWithLines.length})` : ""}
+                  {readyCount > 0 ? ` (${readyCount})` : ""}
                 </button>
                 <button
                   type="button"
                   className={`btn btn-sm ${tab === "armar" ? "btn-primary" : "btn-outline-primary"}`}
                   onClick={() => {
-                    if (!activeDraft) {
+                    if (!drafts.length) {
                       const draft = newDraft();
-                      setDrafts((current) => (current.length ? current : [draft]));
-                      setActiveDraftId((id) => id || draft.id);
+                      setDrafts([draft]);
+                      setActiveDraftId(draft.id);
+                    } else if (!activeDraftId) {
+                      setActiveDraftId(drafts[0].id);
                     }
                     setTab("armar");
                   }}
                 >
-                  Armar carrito ({activePiecesCount})
+                  Armar carrito ({drafts.length})
                 </button>
               </div>
 
