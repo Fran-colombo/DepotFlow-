@@ -784,7 +784,7 @@ export const MANUAL_SECTIONS = [
             "**Stock bajo / sin stock**: listado en pantalla (podés poner un umbral).",
             "**Pendientes por obra**: resumen de lo que sigue afuera.",
           ] },
-          { type: "p", text: "La estimación aparece cuando hay al menos unos **60 días** de historia o **3 ingresos**. Con poca data dice que todavía no alcanza. Desde el detalle del producto también está **Ver consumo**." },
+          { type: "p", text: "La estimación toma el **último ingreso** (o, si no hay, la **primera salida**), reconstruye cuánto había entonces, lo compara con el stock de hoy y divide por los días transcurridos. No usa el ancho del filtro Desde/Hasta. Hace falta un poco de recorrido (unos 14 días activos, 3 ingresos o 3 salidas); si no, dice que todavía no alcanza. Desde el detalle del producto también está **Ver consumo**." },
           { type: "tip", text: "Para que el análisis sirva, cuando traen mercadería usá **Agregar stock → Ingreso** (con nota). Las correcciones van como **Ajuste**." },
         ],
         related: ["historial", "cantidad", "agregar-piezas"],

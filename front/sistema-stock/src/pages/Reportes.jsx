@@ -333,7 +333,7 @@ const ReportesPage = () => {
       {tab === "analisis" && (
         <>
           <p className="text-secondary">
-            Miradas rápidas de consumo, ingresos, stock bajo y pendientes. La estimación de restock aparece cuando hay al menos ~60 días de historia o 3 ingresos.
+            Miradas rápidas de consumo, ingresos, stock bajo y pendientes. La estimación de restock parte del último ingreso (o de la primera salida) y compara ese stock con el de hoy; no usa el ancho del filtro.
           </p>
           <div className="d-flex flex-wrap gap-2 mb-3">
             {ANALYSIS_OPTIONS.map(([key, label]) => (

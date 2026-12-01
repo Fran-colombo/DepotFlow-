@@ -275,6 +275,9 @@ def report_consumo(
     by_week = defaultdict(lambda: {"ingresos": 0, "salidas": 0})
     by_month = defaultdict(lambda: {"ingresos": 0, "salidas": 0})
     movements = []
+    first_salida_day = None
+    last_ingreso_day = None
+    timeline = []
 
     for history in rows:
         day = _history_day(history.date)
@@ -287,8 +290,10 @@ def report_consumo(
         if history.action == models.ActionEnum.carga and qty > 0:
             ingresos += qty
             ingresos_count += 1
+            last_ingreso_day = day
             by_week[week]["ingresos"] += qty
             by_month[month]["ingresos"] += qty
+            timeline.append({"day": day, "kind": "ingreso", "amount": qty})
             movements.append({
                 "id": history.id,
                 "date": history.date.isoformat() if history.date else None,
@@ -303,8 +308,11 @@ def report_consumo(
         consumed = _consumption_amount(history)
         if consumed > 0:
             salidas += consumed
+            if first_salida_day is None:
+                first_salida_day = day
             by_week[week]["salidas"] += consumed
             by_month[month]["salidas"] += consumed
+            timeline.append({"day": day, "kind": "salida", "amount": consumed})
             movements.append({
                 "id": history.id,
                 "date": history.date.isoformat() if history.date else None,
@@ -316,23 +324,59 @@ def report_consumo(
                 "kind": "salida",
             })
 
-    days = max((end - start).days + 1, 1)
+    range_days = max((end - start).days + 1, 1)
     stock = int(item.actualAmount or 0)
-    daily = salidas / days if salidas > 0 else 0.0
-    enough = days >= 60 or ingresos_count >= 3
+
+    # Ritmo desde el último ingreso; si no hay, desde la primera salida.
+    # No usa el ancho del filtro de la pantalla.
+    if last_ingreso_day is not None:
+        anchor = last_ingreso_day
+        anchor_kind = "ingreso"
+    else:
+        anchor = first_salida_day
+        anchor_kind = "salida" if first_salida_day is not None else None
+
+    salidas_since = 0
+    ingresos_after = 0
+    if anchor is not None:
+        for event in timeline:
+            if event["day"] < anchor:
+                continue
+            if event["kind"] == "salida":
+                salidas_since += event["amount"]
+            elif event["kind"] == "ingreso" and event["day"] > anchor:
+                ingresos_after += event["amount"]
+
+    stock_then = stock + salidas_since - ingresos_after
+    consumed_net = max(0, stock_then - stock)
+    active_end = min(end, today)
+    active_days = max((active_end - anchor).days, 1) if anchor is not None else 0
+    daily = (consumed_net / active_days) if anchor is not None and consumed_net > 0 else 0.0
+    enough = bool(anchor) and (active_days >= 14 or ingresos_count >= 3 or salidas_since >= 3)
     days_left = None
     restock_on = None
     estimate_text = "Todavía poca data para estimar un restock."
-    if enough and daily > 0:
+    if anchor is None:
+        estimate_text = "No hay ingresos ni salidas en el rango para estimar un restock."
+    elif enough and daily > 0:
         days_left = int(stock / daily) if stock > 0 else 0
         restock_on = (today + timedelta(days=days_left)).isoformat()
+        origin = (
+            f"desde el ingreso del {anchor.isoformat()}"
+            if anchor_kind == "ingreso"
+            else f"desde la primera salida del {anchor.isoformat()}"
+        )
         estimate_text = (
-            f"Al ritmo de los últimos {days} días (~{daily:.2f}/día), "
-            f"{'se acabaría hacia el ' + restock_on if stock > 0 else 'ya no hay stock'}"
+            f"Había {stock_then}, hoy {stock} ({consumed_net} de baja {origin}, "
+            f"{active_days} día{'s' if active_days != 1 else ''}, ~{daily:.2f}/día). "
+            f"{'Se acabaría hacia el ' + restock_on if stock > 0 else 'Ya no hay stock'}"
             f"{'' if stock <= 0 else f' (pedir restock en ~{days_left} días)'}."
         )
     elif enough and daily <= 0:
-        estimate_text = "En este período no hubo consumo neto; no se puede estimar un restock."
+        estimate_text = (
+            f"Desde el {anchor.isoformat()} el stock no bajó (había {stock_then}, hoy {stock}); "
+            "no se puede estimar un restock."
+        )
 
     return {
         "item": {
@@ -341,7 +385,7 @@ def report_consumo(
             "category": item.category or "",
             "stock": stock,
         },
-        "range": {"from": start.isoformat(), "to": end.isoformat(), "days": days},
+        "range": {"from": start.isoformat(), "to": end.isoformat(), "days": range_days},
         "totals": {
             "ingresos": ingresos,
             "ingresos_count": ingresos_count,
@@ -357,6 +401,11 @@ def report_consumo(
         ],
         "estimate": {
             "enough_data": enough,
+            "anchor": anchor.isoformat() if anchor else None,
+            "anchor_kind": anchor_kind,
+            "stock_then": stock_then if anchor is not None else None,
+            "consumed": consumed_net if anchor is not None else None,
+            "active_days": active_days if anchor is not None else None,
             "daily_consumption": round(daily, 4),
             "days_left": days_left,
             "restock_on": restock_on,
