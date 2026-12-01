@@ -277,6 +277,8 @@ const PreparadosModal = ({
       itemId: pickItem.itemId || pickItem.id,
       label: pickItem.label || pickItem.name || "",
       actualAmount: pickItem.actualAmount,
+      unitId: pickItem.unitId || null,
+      code: pickItem.code || "",
     });
     onPickConsumed?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -531,6 +533,8 @@ const PreparadosModal = ({
       itemId: hit.itemId,
       label: hit.label || "",
       actualAmount: hit.actualAmount,
+      unitId: hit.unitId || null,
+      code: hit.code || "",
     });
   };
 
@@ -588,7 +592,7 @@ const PreparadosModal = ({
               {tab === "armar" ? (
                 <>
                   <p className="text-secondary small mb-3">
-                    Poné el nombre, la obra y buscá qué sumar. Después escribís cuántos te llevás.
+                    Poné el nombre, la obra y buscá qué sumar. Por cantidad escribís cuántos; si tiene código, tildás las piezas.
                   </p>
 
                   <div className="d-flex flex-wrap gap-2 align-items-center mb-3">
@@ -652,6 +656,8 @@ const PreparadosModal = ({
                       alreadyReserved={reservedQtyByItem.get(pickingItem.itemId) || 0}
                       takenUnitIds={takenAcrossDrafts.takenUnitIds}
                       takenCodes={takenAcrossDrafts.takenCodes}
+                      preselectUnitId={pickingItem.unitId}
+                      preselectCode={pickingItem.code}
                       askConfirm={askConfirm}
                       onCancel={() => setPickingItem(null)}
                       onConfirm={(lines) => addLinesToActive(lines)}

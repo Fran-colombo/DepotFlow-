@@ -216,15 +216,15 @@ export const MANUAL_SECTIONS = [
       {
         id: "preparados",
         title: "Preparados para retirar",
-        summary: "Armar un carrito, decir cuántos te llevás y confirmar cuando lo buscan.",
-        keywords: ["preparado", "preparados", "carrito", "reservar", "preparar para retirar", "cuántos"],
+        summary: "Armar un carrito, elegir qué se lleva y confirmar cuando lo buscan.",
+        keywords: ["preparado", "preparados", "carrito", "reservar", "preparar para retirar", "cuántos", "piezas"],
         body: [
           { type: "p", text: "Sirve cuando armás lo que se van a llevar y todavía no pasó la persona. Queda **reservado** hasta **retirar** o **deshacer**." },
           { type: "steps", items: [
             "En Productos tocá **Preparar**. Elegí un **carrito nuevo** (nombre, ej. p/ Thedy) o uno que ya estés armando: se ve la obra y qué lleva.",
-            "Escribí **cuántos te llevás**. Al lado dice cuántos hay en depósito. **Agregar**.",
-            "Si hace falta una pieza puntual, abrí **Elegir una pieza puntual**. Esa pieza cuenta dentro del número.",
-            "También podés buscar el producto desde **Preparados → Armar carrito**.",
+            "Si el producto se lleva **por cantidad**, escribí **cuántos te llevás**. Al lado dice cuántos hay en depósito.",
+            "Si cada pieza tiene **código**, tildá las piezas que se llevan. El número es cuántas marcaste. En cajas o rollos, tildá el código.",
+            "También podés buscar el producto o el código desde **Preparados → Armar carrito**.",
             "Elegí la obra y tocá **Preparar para retirar**. Cuando lo buscan: **Retirar**. Si no se lleva: **Deshacer**.",
           ] },
         ],
