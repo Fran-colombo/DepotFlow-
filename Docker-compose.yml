@@ -31,6 +31,7 @@ services:
     restart: unless-stopped
     networks:
       - app-network
+      - portfolio_default
 
   frontend:
     build:
@@ -45,7 +46,12 @@ services:
     restart: unless-stopped
     networks:
       - app-network
+      - portfolio_default
 
 networks:
   app-network:
     driver: bridge
+  # Red de Caddy (portfolio). Sin esto, cada `up --build` pierde el
+  # `docker network connect` manual y el sitio queda en 502.
+  portfolio_default:
+    external: true

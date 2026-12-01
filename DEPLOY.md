@@ -179,7 +179,7 @@ Containers de esta app que tienen que estar up:
 
 Los nombres van con prefijo `depotflow-` para no chocar con otras apps del mismo VPS. **n8n no va en este compose** (si hace falta después, se suma aparte).
 
-En Caddy: `reverse_proxy depotflow-frontend:80` y el contenedor tiene que estar en la red `portfolio_default`.
+En Caddy: `reverse_proxy depotflow-frontend:80`. El `Docker-compose.yml` ya une `depotflow-frontend` / `depotflow-backend` a la red externa `portfolio_default` (la de Caddy). **No hace falta** `docker network connect` a mano: si no está en el compose, cada `up --build` recrea el contenedor y Caddy vuelve a dar 502.
 
 ---
 
