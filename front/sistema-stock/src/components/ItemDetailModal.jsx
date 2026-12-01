@@ -469,7 +469,7 @@ const PieceCard = ({
                 items={[
                   canRetire && { label: "Retirar", onClick: () => onRetire(unit) },
                   canRetire && onPrepare && {
-                    label: "Agregar a preparado",
+                    label: "Preparar para retirar",
                     onClick: () => onPrepare(unit),
                   },
                   canReturn && {
@@ -1720,7 +1720,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                       })
                     }
                   >
-                    Agregar a preparado
+                    Preparar para retirar
                   </button>
                 )}
                 <p className="text-secondary small mb-0">

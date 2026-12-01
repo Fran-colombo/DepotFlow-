@@ -52,6 +52,8 @@ const Items = () => {
   const [showPreparados, setShowPreparados] = useState(false);
   const [preparadosDraft, setPreparadosDraft] = useState([]);
   const [preparadosCount, setPreparadosCount] = useState(0);
+  const [preparadosInitialTab, setPreparadosInitialTab] = useState("lista");
+  const [preparadosPick, setPreparadosPick] = useState(null);
   const [selectedById, setSelectedById] = useState({});
   const [isSelectingFiltered, setIsSelectingFiltered] = useState(false);
   const [showTransferExportModal, setShowTransferExportModal] = useState(false);
@@ -98,10 +100,35 @@ const Items = () => {
     refreshPreparadosCount();
   }, []);
 
-  const queueToPreparado = (lines) => {
-    const list = Array.isArray(lines) ? lines : [lines];
-    setPreparadosDraft(list.filter(Boolean));
+  const openPreparadosLista = () => {
+    setPreparadosDraft([]);
+    setPreparadosPick(null);
+    setPreparadosInitialTab("lista");
     setShowPreparados(true);
+  };
+
+  const queueToPreparado = (lines) => {
+    const list = (Array.isArray(lines) ? lines : [lines]).filter(Boolean);
+    setPreparadosPick(null);
+    setPreparadosDraft(list);
+    setPreparadosInitialTab("armar");
+    setShowPreparados(true);
+  };
+
+  const startPrepareItem = (item) => {
+    if (!item) return;
+    if (item.track_units) {
+      setPreparadosDraft([]);
+      setPreparadosPick({ itemId: item.id, label: item.name });
+      setPreparadosInitialTab("armar");
+      setShowPreparados(true);
+      return;
+    }
+    queueToPreparado({
+      itemId: item.id,
+      quantity: 1,
+      label: item.name,
+    });
   };
 
   useEffect(() => {
@@ -427,10 +454,7 @@ const Items = () => {
             Actualización masiva
           </button>
           <button
-            onClick={() => {
-              setPreparadosDraft([]);
-              setShowPreparados(true);
-            }}
+            onClick={openPreparadosLista}
             className="btn btn-outline-success btn-sm"
             disabled={isLoading}
           >
@@ -613,17 +637,10 @@ const Items = () => {
                     <button
                       type="button"
                       className="btn btn-sm btn-outline-primary w-100 mb-2"
-                      disabled={isOutOfStock || isLoading || item.track_units}
-                      title={item.track_units ? "Para piezas con código, abrí el detalle" : ""}
-                      onClick={() =>
-                        queueToPreparado({
-                          itemId: item.id,
-                          quantity: 1,
-                          label: item.name,
-                        })
-                      }
+                      disabled={isOutOfStock || isLoading}
+                      onClick={() => startPrepareItem(item)}
                     >
-                      Agregar a preparado
+                      Preparar para retirar
                     </button>
                     <button
                       type="button"
@@ -825,16 +842,10 @@ const Items = () => {
                             Retirar
                           </button>
                           <button
-                            onClick={() =>
-                              queueToPreparado({
-                                itemId: item.id,
-                                quantity: 1,
-                                label: item.name,
-                              })
-                            }
-                            disabled={item.actualAmount === 0 || isLoading || item.track_units}
+                            onClick={() => startPrepareItem(item)}
+                            disabled={item.actualAmount === 0 || isLoading}
                             className="btn btn-sm btn-outline-primary"
-                            title={item.track_units ? "Para piezas con código, abrí el detalle" : "Agregar a preparado"}
+                            title="Preparar para retirar"
                           >
                             Preparar
                           </button>
@@ -1234,10 +1245,14 @@ const Items = () => {
         onClose={() => {
           setShowPreparados(false);
           setPreparadosDraft([]);
+          setPreparadosPick(null);
           refreshPreparadosCount();
         }}
+        initialTab={preparadosInitialTab}
         draftLines={preparadosDraft}
         onDraftConsumed={() => setPreparadosDraft([])}
+        pickItem={preparadosPick}
+        onPickConsumed={() => setPreparadosPick(null)}
         onChanged={() => {
           refreshPreparadosCount();
           refreshCurrentPage();
