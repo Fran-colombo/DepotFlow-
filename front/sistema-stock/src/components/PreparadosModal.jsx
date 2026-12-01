@@ -47,8 +47,26 @@ const mergeLines = (currentLines, incoming) => {
   return next;
 };
 
-const ConfirmDialog = ({ open, title, message, confirmLabel = "Confirmar", danger = false, busy = false, onConfirm, onCancel }) => {
+const ConfirmDialog = ({
+  open,
+  title,
+  message,
+  confirmLabel = "Confirmar",
+  tone = "primary",
+  busy = false,
+  onConfirm,
+  onCancel,
+}) => {
   if (!open) return null;
+  const headerClass =
+    tone === "danger"
+      ? "bg-danger text-white"
+      : tone === "success"
+        ? "bg-success text-white"
+        : "bg-primary text-white";
+  const confirmClass =
+    tone === "danger" ? "btn-danger" : tone === "success" ? "btn-success" : "btn-primary";
+  const closeWhite = tone !== "light";
   return (
     <div
       className="modal show d-block fade"
@@ -58,9 +76,15 @@ const ConfirmDialog = ({ open, title, message, confirmLabel = "Confirmar", dange
     >
       <div className="modal-dialog modal-dialog-centered" onClick={(e) => e.stopPropagation()}>
         <div className="modal-content">
-          <div className={`modal-header ${danger ? "bg-warning" : "bg-light"}`}>
+          <div className={`modal-header ${headerClass}`}>
             <h5 className="modal-title mb-0">{title}</h5>
-            <button type="button" className="btn-close" disabled={busy} aria-label="Cerrar" onClick={onCancel} />
+            <button
+              type="button"
+              className={`btn-close${closeWhite ? " btn-close-white" : ""}`}
+              disabled={busy}
+              aria-label="Cerrar"
+              onClick={onCancel}
+            />
           </div>
           <div className="modal-body">
             <p className="mb-0" style={{ whiteSpace: "pre-wrap" }}>{message}</p>
@@ -69,7 +93,7 @@ const ConfirmDialog = ({ open, title, message, confirmLabel = "Confirmar", dange
             <button type="button" className="btn btn-outline-secondary" disabled={busy} onClick={onCancel}>
               Cancelar
             </button>
-            <button type="button" className={`btn ${danger ? "btn-danger" : "btn-primary"}`} disabled={busy} onClick={onConfirm}>
+            <button type="button" className={`btn ${confirmClass}`} disabled={busy} onClick={onConfirm}>
               {busy ? "Esperá…" : confirmLabel}
             </button>
           </div>
@@ -160,7 +184,7 @@ const PreparadosModal = ({
         title: opts.title || "Confirmar",
         message: opts.message || "",
         confirmLabel: opts.confirmLabel || "Confirmar",
-        danger: Boolean(opts.danger),
+        tone: opts.tone || (opts.danger ? "danger" : "primary"),
         resolve,
       });
     });
@@ -407,7 +431,7 @@ const PreparadosModal = ({
         `Te llevás ${pieces}: ${describeDraftContents(draft)}.\n\n` +
         "Queda reservado hasta que lo retiren o lo deshagas. ¿Continuar?",
       confirmLabel: "Preparar para retirar",
-      danger: true,
+      tone: "success",
     });
     if (!ok) return;
     setSaving(true);
@@ -812,7 +836,7 @@ const PreparadosModal = ({
                                   {` · ${trip.units_count} ítem(s)`}
                                 </div>
                               </div>
-                              <div className="d-flex gap-2">
+                              <div className="d-flex flex-wrap gap-2">
                                 <button
                                   type="button"
                                   className="btn btn-sm btn-success"
@@ -823,6 +847,25 @@ const PreparadosModal = ({
                                   }}
                                 >
                                   Retirar
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline-primary"
+                                  disabled={saving}
+                                  onClick={() => {
+                                    const draft = newDraft(
+                                      (trip.place || "").trim()
+                                        ? `Más para ${trip.place}`
+                                        : ""
+                                    );
+                                    draft.place = trip.place || "";
+                                    draft.note = trip.note || "";
+                                    setDrafts((current) => [...current, draft]);
+                                    setActiveDraftId(draft.id);
+                                    setTab("armar");
+                                  }}
+                                >
+                                  Seguir preparando
                                 </button>
                                 <button
                                   type="button"
@@ -865,7 +908,7 @@ const PreparadosModal = ({
                   </button>
                   <button
                     type="button"
-                    className="btn btn-primary"
+                    className="btn btn-success"
                     disabled={saving || !activeDraft?.lines?.length}
                     onClick={saveDraft}
                   >
@@ -886,7 +929,7 @@ const PreparadosModal = ({
         title={confirm?.title}
         message={confirm?.message}
         confirmLabel={confirm?.confirmLabel}
-        danger={confirm?.danger}
+        tone={confirm?.tone || "primary"}
         busy={saving}
         onCancel={() => closeConfirm(false)}
         onConfirm={() => closeConfirm(true)}

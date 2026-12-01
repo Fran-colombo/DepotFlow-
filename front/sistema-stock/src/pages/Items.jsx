@@ -110,14 +110,6 @@ const Items = () => {
     setShowPreparados(true);
   };
 
-  const queueToPreparado = (lines) => {
-    const list = (Array.isArray(lines) ? lines : [lines]).filter(Boolean);
-    setPreparadosPick(null);
-    setPreparadosDraft(list);
-    setPreparadosInitialTab("armar");
-    setShowPreparados(true);
-  };
-
   const startPrepareItem = (item) => {
     if (!item) return;
     setPrepararChoice({ open: true, item });
@@ -1224,10 +1216,11 @@ const Items = () => {
             setDetailCode("");
           }}
           onChanged={refreshCurrentPage}
-          onAddToPreparado={(lines) => {
-            queueToPreparado(lines);
+          onAddToPreparado={() => {
+            const item = selectedItem;
             setShowDetailModal(false);
             setDetailCode("");
+            startPrepareItem(item);
           }}
         />
       )}

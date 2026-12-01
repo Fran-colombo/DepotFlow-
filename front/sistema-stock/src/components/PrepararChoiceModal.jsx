@@ -113,7 +113,7 @@ const PrepararChoiceModal = ({ open, item, onClose, onChosen }) => {
             </button>
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-success"
               disabled={mode === "existing" && !selectedId}
               onClick={confirm}
             >
