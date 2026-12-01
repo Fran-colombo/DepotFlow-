@@ -376,3 +376,35 @@ class DeletedItem(Base):
     status = Column(Integer)  
     deletion_reason = Column(String)
     deleted_at = Column(DateTime, default=datetime.utcnow)
+
+
+class PreparedTrip(Base):
+    __tablename__ = "prepared_trips"
+
+    id = Column(Integer, primary_key=True, index=True)
+    place = Column(String, nullable=False, index=True)
+    prepared_by = Column(String, nullable=False)
+    pickup_person = Column(String, nullable=True)
+    note = Column(String, nullable=True)
+    status = Column(String, nullable=False, default="ready", index=True)
+    created_at = Column(DateTime, nullable=False)
+    taken_at = Column(DateTime, nullable=True)
+    cancelled_at = Column(DateTime, nullable=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    viaje_id = Column(Integer, ForeignKey("viajes.id"), nullable=True)
+    lines = relationship("PreparedTripLine", back_populates="trip", cascade="all, delete-orphan")
+
+
+class PreparedTripLine(Base):
+    __tablename__ = "prepared_trip_lines"
+
+    id = Column(Integer, primary_key=True, index=True)
+    trip_id = Column(Integer, ForeignKey("prepared_trips.id"), nullable=False, index=True)
+    item_id = Column(Integer, ForeignKey("items.id"), nullable=False, index=True)
+    quantity = Column(Integer, nullable=False, default=1)
+    unit_id = Column(Integer, ForeignKey("item_units.id"), nullable=True, index=True)
+    code = Column(String, nullable=True)
+    label = Column(String, nullable=True)
+    trip = relationship("PreparedTrip", back_populates="lines")
+    item = relationship("Item")
+    unit = relationship("ItemUnit")

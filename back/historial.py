@@ -823,7 +823,15 @@ def _retirar_item(dto: retiroDTO.RetiroDTO, db, user_id: int, user_name: str):
         raise HTTPException(400, "No hay suficiente stock")
 
     if not item.track_units:
+        from stock_reservation import available_quantity
         from zone_stock import take_item_zone_stock
+
+        available = available_quantity(db, item, exclude_trip_id=dto.ignorePreparedTripId)
+        if dto.amount > available:
+            raise HTTPException(
+                400,
+                f"Solo hay {available} disponibles (el resto puede estar preparado)",
+            )
         try:
             take_item_zone_stock(db, item, dto.amount, dto.zone_id)
         except ItemServiceError as exc:

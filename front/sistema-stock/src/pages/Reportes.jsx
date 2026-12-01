@@ -98,6 +98,7 @@ const ReportesPage = () => {
   const [movimientos, setMovimientos] = useState(null);
   const [stockBajo, setStockBajo] = useState(null);
   const [pendientes, setPendientes] = useState(null);
+  const [selectedObra, setSelectedObra] = useState("");
 
   const setTab = (next) => {
     const params = new URLSearchParams(searchParams);
@@ -192,7 +193,7 @@ const ReportesPage = () => {
           const data = await getStockBajoReport(Number(threshold) || 0);
           if (!cancelled) setStockBajo(data);
         } else if (analysis === "pendientes") {
-          const data = await getPendientesReport();
+          const data = await getPendientesReport(selectedObra || undefined);
           if (!cancelled) setPendientes(data);
         }
       } catch (err) {
@@ -205,7 +206,7 @@ const ReportesPage = () => {
     return () => {
       cancelled = true;
     };
-  }, [tab, analysis, itemId, dateFrom, dateTo, threshold]);
+  }, [tab, analysis, itemId, dateFrom, dateTo, threshold, selectedObra]);
 
   const visibleItems = useMemo(() => {
     const needle = filter.trim().toLowerCase();
@@ -427,10 +428,20 @@ const ReportesPage = () => {
                 <div className="card-body">
                   <div className="fw-semibold mb-1">{consumo.item?.name}</div>
                   <div className="text-secondary small mb-2">
-                    Stock actual: {consumo.item?.stock ?? 0}
+                    En depósito: {consumo.item?.depot ?? consumo.item?.stock ?? 0}
+                    {" · "}
+                    En total: {consumo.item?.total ?? "—"}
+                    {" · "}
+                    En obra: {consumo.item?.pending ?? 0}
                     {" · "}
                     {consumo.range?.from} → {consumo.range?.to}
                   </div>
+                  {(consumo.item?.obras || []).length > 0 && (
+                    <div className="small mb-2">
+                      Obras:{" "}
+                      {consumo.item.obras.map((row) => `${row.place} (${row.quantity})`).join(" · ")}
+                    </div>
+                  )}
                   <div className="row g-2">
                     <div className="col-md-4">
                       <div className="border rounded p-2">
@@ -554,72 +565,176 @@ const ReportesPage = () => {
               </div>
             </div>
           ) : analysis === "movimientos" && movimientos ? (
-            <div className="card">
-              <div className="card-body">
-                <div className="text-secondary small mb-2">
-                  {movimientos.range?.from} → {movimientos.range?.to}
-                </div>
-                {(movimientos.totals || []).length === 0 ? (
-                  <div className="app-muted">Sin movimientos en el período.</div>
-                ) : (
-                  <div className="table-responsive">
-                    <table className="table mb-0">
-                      <thead>
-                        <tr>
-                          <th>Acción</th>
-                          <th>Registros</th>
-                          <th>Cantidad</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {movimientos.totals.map((row) => (
-                          <tr key={row.action}>
-                            <td>{row.label}</td>
-                            <td>{row.count}</td>
-                            <td>{row.amount}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+            <div className="vstack gap-3">
+              <div className="card">
+                <div className="card-body">
+                  <div className="text-secondary small mb-2">
+                    {movimientos.range?.from} → {movimientos.range?.to}
                   </div>
-                )}
+                  {(movimientos.totals || []).length === 0 ? (
+                    <div className="app-muted">Sin movimientos en el período.</div>
+                  ) : (
+                    <div className="table-responsive">
+                      <table className="table mb-0">
+                        <thead>
+                          <tr>
+                            <th>Acción</th>
+                            <th>Registros</th>
+                            <th>Cantidad</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {movimientos.totals.map((row) => (
+                            <tr key={row.action}>
+                              <td>{row.label}</td>
+                              <td>{row.count}</td>
+                              <td>{row.amount}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="card">
+                <div className="card-body">
+                  <h3 className="h6">Detalle</h3>
+                  {(movimientos.details || []).length === 0 ? (
+                    <div className="app-muted small">Sin detalle en el rango.</div>
+                  ) : (
+                    <div className="table-responsive" style={{ maxHeight: 420, overflowY: "auto" }}>
+                      <table className="table table-sm mb-0">
+                        <thead>
+                          <tr>
+                            <th>Fecha</th>
+                            <th>Elemento</th>
+                            <th>Acción</th>
+                            <th>Cantidad</th>
+                            <th>Lugar</th>
+                            <th>Responsable</th>
+                            <th>Nota</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {movimientos.details.map((row) => (
+                            <tr key={row.id}>
+                              <td>{row.date ? new Date(row.date).toLocaleString("es-AR") : "—"}</td>
+                              <td>
+                                <div>{row.item_name || "—"}</div>
+                                {(row.pieces || []).length > 0 && (
+                                  <div className="small text-secondary">
+                                    {row.pieces.map((piece) => piece.code || piece.name).filter(Boolean).join(", ")}
+                                  </div>
+                                )}
+                              </td>
+                              <td>{row.label}</td>
+                              <td>{row.amount}</td>
+                              <td>{row.place || "—"}</td>
+                              <td>{row.person || "—"}</td>
+                              <td>{row.note || "—"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           ) : analysis === "stock" && stockBajo ? (
-            <div className="card">
-              <div className="card-body">
-                {(stockBajo.data || []).length === 0 ? (
-                  <div className="app-muted">Ninguno bajo el umbral.</div>
-                ) : (
-                  <div className="table-responsive">
-                    <table className="table mb-0">
-                      <thead>
-                        <tr>
-                          <th>Producto</th>
-                          <th>Categoría</th>
-                          <th>Stock</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {stockBajo.data.map((row) => (
-                          <tr key={row.item_id || row.label}>
-                            <td>
-                              <button
-                                type="button"
-                                className="btn btn-link p-0"
-                                onClick={() => pickItem({ id: row.item_id, name: row.label })}
-                              >
-                                {row.label}
-                              </button>
-                            </td>
-                            <td>{row.subcategory || "—"}</td>
-                            <td>{row.amount}</td>
+            <div className="vstack gap-3">
+              <div className="card">
+                <div className="card-body">
+                  <h3 className="h6">Subcategorías</h3>
+                  {(stockBajo.subcategories || stockBajo.data || []).length === 0 ? (
+                    <div className="app-muted">Ninguna bajo el umbral.</div>
+                  ) : (
+                    <div className="table-responsive">
+                      <table className="table mb-0">
+                        <thead>
+                          <tr>
+                            <th>Subcategoría</th>
+                            <th>Categoría</th>
+                            <th>Depósito</th>
+                            <th>Total</th>
+                            <th>Estado</th>
+                            <th>En obra</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                        </thead>
+                        <tbody>
+                          {(stockBajo.subcategories || stockBajo.data).map((row) => (
+                            <tr key={`sub-${row.item_id || row.label}`}>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="btn btn-link p-0"
+                                  onClick={() => pickItem({ id: row.item_id, name: row.label })}
+                                >
+                                  {row.label}
+                                </button>
+                              </td>
+                              <td>{row.category || row.subcategory || "—"}</td>
+                              <td>{row.depot ?? row.amount ?? 0}</td>
+                              <td>{row.total ?? "—"}</td>
+                              <td>{row.status_label || "—"}</td>
+                              <td>
+                                {(row.obras || []).length === 0
+                                  ? (row.pending ? `${row.pending}` : "—")
+                                  : row.obras.map((obra) => `${obra.place} (${obra.quantity})`).join(" · ")}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="card">
+                <div className="card-body">
+                  <h3 className="h6">Piezas</h3>
+                  {(stockBajo.pieces || []).length === 0 ? (
+                    <div className="app-muted">No hay piezas fuera de depósito bajo este criterio.</div>
+                  ) : (
+                    <div className="table-responsive" style={{ maxHeight: 420, overflowY: "auto" }}>
+                      <table className="table table-sm mb-0">
+                        <thead>
+                          <tr>
+                            <th>Código</th>
+                            <th>Pieza</th>
+                            <th>Subcategoría</th>
+                            <th>Estado</th>
+                            <th>En obra</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {stockBajo.pieces.map((row) => (
+                            <tr key={`piece-${row.unit_id || row.code}`}>
+                              <td>{row.code || "—"}</td>
+                              <td>{row.label}</td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="btn btn-link btn-sm p-0"
+                                  onClick={() => pickItem({ id: row.item_id, name: row.item_name })}
+                                >
+                                  {row.item_name || "—"}
+                                </button>
+                              </td>
+                              <td>{row.status_label}</td>
+                              <td>
+                                {(row.obras || []).length === 0
+                                  ? "—"
+                                  : row.obras.map((obra) => `${obra.place} (${obra.quantity})`).join(" · ")}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           ) : analysis === "pendientes" && pendientes ? (
@@ -655,14 +770,68 @@ const ReportesPage = () => {
                             <th>Obra</th>
                             <th>Líneas</th>
                             <th>Cantidad</th>
+                            <th></th>
                           </tr>
                         </thead>
                         <tbody>
                           {pendientes.by_obra.map((row) => (
-                            <tr key={row.obra}>
+                            <tr key={row.obra} className={selectedObra === row.obra ? "table-active" : ""}>
                               <td>{row.obra}</td>
                               <td>{row.lines}</td>
                               <td>{row.amount}</td>
+                              <td className="text-end">
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-outline-primary"
+                                  onClick={() => setSelectedObra(selectedObra === row.obra ? "" : row.obra)}
+                                >
+                                  {selectedObra === row.obra ? "Ocultar" : "Ver detalle"}
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="card">
+                <div className="card-body">
+                  <div className="d-flex justify-content-between align-items-center mb-2">
+                    <h3 className="h6 mb-0">
+                      {selectedObra ? `Detalle · ${selectedObra}` : "Detalle (todas)"}
+                    </h3>
+                    {selectedObra && (
+                      <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => setSelectedObra("")}>
+                        Ver todas
+                      </button>
+                    )}
+                  </div>
+                  {(pendientes.data || []).length === 0 ? (
+                    <div className="app-muted">Sin líneas.</div>
+                  ) : (
+                    <div className="table-responsive" style={{ maxHeight: 420, overflowY: "auto" }}>
+                      <table className="table table-sm mb-0">
+                        <thead>
+                          <tr>
+                            <th>Obra</th>
+                            <th>Producto / pieza</th>
+                            <th>Código</th>
+                            <th>Cantidad</th>
+                            <th>Responsable</th>
+                            <th>Días</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {pendientes.data.map((row, index) => (
+                            <tr key={`${row.item_id}-${row.code}-${row.obra}-${index}`}>
+                              <td>{row.obra}</td>
+                              <td>{row.label}</td>
+                              <td>{row.code || "—"}</td>
+                              <td>{row.amount}</td>
+                              <td>{row.person || "—"}</td>
+                              <td>{row.days ?? "—"}</td>
                             </tr>
                           ))}
                         </tbody>

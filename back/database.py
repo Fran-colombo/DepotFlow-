@@ -606,6 +606,47 @@ def ensure_inventory_schema():
                 "ALTER TABLE email_reports ADD COLUMN kind VARCHAR NOT NULL DEFAULT 'pending'"
             ))
 
+    with engine.begin() as conn:
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS prepared_trips (
+                id INTEGER NOT NULL PRIMARY KEY,
+                place VARCHAR NOT NULL,
+                prepared_by VARCHAR NOT NULL,
+                pickup_person VARCHAR,
+                note VARCHAR,
+                status VARCHAR NOT NULL DEFAULT 'ready',
+                created_at DATETIME NOT NULL,
+                taken_at DATETIME,
+                cancelled_at DATETIME,
+                user_id INTEGER,
+                viaje_id INTEGER,
+                FOREIGN KEY(user_id) REFERENCES users (id),
+                FOREIGN KEY(viaje_id) REFERENCES viajes (id)
+            )
+        """))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_prepared_trips_status ON prepared_trips (status)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_prepared_trips_place ON prepared_trips (place)"))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS prepared_trip_lines (
+                id INTEGER NOT NULL PRIMARY KEY,
+                trip_id INTEGER NOT NULL,
+                item_id INTEGER NOT NULL,
+                quantity INTEGER NOT NULL DEFAULT 1,
+                unit_id INTEGER,
+                code VARCHAR,
+                label VARCHAR,
+                FOREIGN KEY(trip_id) REFERENCES prepared_trips (id),
+                FOREIGN KEY(item_id) REFERENCES items (id),
+                FOREIGN KEY(unit_id) REFERENCES item_units (id)
+            )
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_prepared_trip_lines_trip_id ON prepared_trip_lines (trip_id)"
+        ))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_prepared_trip_lines_item_id ON prepared_trip_lines (item_id)"
+        ))
+
 
 def ensure_phone_unique_index():
     if not SQLALCHEMY_DATABASE_URL.startswith("sqlite"):

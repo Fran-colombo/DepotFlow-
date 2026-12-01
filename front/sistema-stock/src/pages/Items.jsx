@@ -24,6 +24,8 @@ import ItemDetailModal from "../components/ItemDetailModal";
 import { measureMark } from "../measure";
 import FeedbackModal from "../components/FeedbackModal";
 import NoVolvioModal from "../components/NoVolvioModal";
+import PreparadosModal from "../components/PreparadosModal";
+import { countPreparados } from "../api/preparados";
 
 const isConsumable = (item) => Boolean(item?.is_consumable);
 
@@ -47,6 +49,9 @@ const Items = () => {
   const [itemModal, setItemModal] = useState({ open: false, mode: "create", itemId: null });
   const [showBulkImportModal, setShowBulkImportModal] = useState(false);
   const [showBulkUpdateModal, setShowBulkUpdateModal] = useState(false);
+  const [showPreparados, setShowPreparados] = useState(false);
+  const [preparadosDraft, setPreparadosDraft] = useState([]);
+  const [preparadosCount, setPreparadosCount] = useState(0);
   const [selectedById, setSelectedById] = useState({});
   const [isSelectingFiltered, setIsSelectingFiltered] = useState(false);
   const [showTransferExportModal, setShowTransferExportModal] = useState(false);
@@ -82,6 +87,22 @@ const Items = () => {
     };
     loadInitialData();
   }, []);
+
+  const refreshPreparadosCount = () => {
+    countPreparados()
+      .then((res) => setPreparadosCount(Number(res?.ready_count || 0)))
+      .catch(() => setPreparadosCount(0));
+  };
+
+  useEffect(() => {
+    refreshPreparadosCount();
+  }, []);
+
+  const queueToPreparado = (lines) => {
+    const list = Array.isArray(lines) ? lines : [lines];
+    setPreparadosDraft(list.filter(Boolean));
+    setShowPreparados(true);
+  };
 
   useEffect(() => {
     if (openMenuId == null) return;
@@ -406,6 +427,16 @@ const Items = () => {
             Actualización masiva
           </button>
           <button
+            onClick={() => {
+              setPreparadosDraft([]);
+              setShowPreparados(true);
+            }}
+            className="btn btn-outline-success btn-sm"
+            disabled={isLoading}
+          >
+            Preparados{preparadosCount > 0 ? ` (${preparadosCount})` : ""}
+          </button>
+          <button
             onClick={() => setItemModal({ open: true, mode: "create", itemId: null })}
             className="btn btn-primary btn-sm"
             disabled={isLoading}
@@ -579,6 +610,21 @@ const Items = () => {
                         Devolver
                       </button>
                     </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-primary w-100 mb-2"
+                      disabled={isOutOfStock || isLoading || item.track_units}
+                      title={item.track_units ? "Para piezas con código, abrí el detalle" : ""}
+                      onClick={() =>
+                        queueToPreparado({
+                          itemId: item.id,
+                          quantity: 1,
+                          label: item.name,
+                        })
+                      }
+                    >
+                      Agregar a preparado
+                    </button>
                     <button
                       type="button"
                       className="btn btn-sm btn-light border w-100"
@@ -777,6 +823,20 @@ const Items = () => {
                             title="Retirar"
                           >
                             Retirar
+                          </button>
+                          <button
+                            onClick={() =>
+                              queueToPreparado({
+                                itemId: item.id,
+                                quantity: 1,
+                                label: item.name,
+                              })
+                            }
+                            disabled={item.actualAmount === 0 || isLoading || item.track_units}
+                            className="btn btn-sm btn-outline-primary"
+                            title={item.track_units ? "Para piezas con código, abrí el detalle" : "Agregar a preparado"}
+                          >
+                            Preparar
                           </button>
                           <button
                             onClick={() => handleShowDevolverModal(item)}
@@ -1161,8 +1221,28 @@ const Items = () => {
             setDetailCode("");
           }}
           onChanged={refreshCurrentPage}
+          onAddToPreparado={(lines) => {
+            queueToPreparado(lines);
+            setShowDetailModal(false);
+            setDetailCode("");
+          }}
         />
       )}
+
+      <PreparadosModal
+        isOpen={showPreparados}
+        onClose={() => {
+          setShowPreparados(false);
+          setPreparadosDraft([]);
+          refreshPreparadosCount();
+        }}
+        draftLines={preparadosDraft}
+        onDraftConsumed={() => setPreparadosDraft([])}
+        onChanged={() => {
+          refreshPreparadosCount();
+          refreshCurrentPage();
+        }}
+      />
 
       {itemModal.open && (
         <UpdateItemModal

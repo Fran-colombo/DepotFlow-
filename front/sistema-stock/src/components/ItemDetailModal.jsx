@@ -96,6 +96,7 @@ const PieceCard = ({
   onToggle,
   onReload,
   onRetire,
+  onPrepare,
   onDevolver,
   onNoVolvio,
   onTransfer,
@@ -467,6 +468,10 @@ const PieceCard = ({
                 disabled={returning}
                 items={[
                   canRetire && { label: "Retirar", onClick: () => onRetire(unit) },
+                  canRetire && onPrepare && {
+                    label: "Agregar a preparado",
+                    onClick: () => onPrepare(unit),
+                  },
                   canReturn && {
                     label: place === "repair" ? "Volver al depósito" : "Devolver al depósito",
                     onClick: () => onDevolver(unit),
@@ -921,7 +926,7 @@ const PieceCard = ({
   );
 };
 
-const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "" }) => {
+const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onAddToPreparado }) => {
   const { role } = useAuth();
   const isAdmin = role === "admin" || role === "sysadmin";
   const [units, setUnits] = useState([]);
@@ -1595,6 +1600,18 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "" }) =
                       reload().catch((err) => setError(err.message || "No se pudo actualizar"));
                     }}
                     onRetire={openRetire}
+                    onPrepare={
+                      place === "depot" && onAddToPreparado
+                        ? (unit) =>
+                            onAddToPreparado({
+                              itemId: item.id,
+                              quantity: 1,
+                              code: unit.code,
+                              unitId: unit.id,
+                              label: unit.name || unit.code || item.name,
+                            })
+                        : undefined
+                    }
                     onDevolver={place === "repair" ? (unit) => openReturn(unit, true) : (unit) => openReturn(unit, false)}
                     onNoVolvio={place === "obra" ? openNoVolvio : undefined}
                     onTransfer={place === "obra" && !consumable ? openTransfer : undefined}
@@ -1690,6 +1707,21 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "" }) =
                       </li>
                     ))}
                   </ul>
+                )}
+                {onAddToPreparado && Number(item.actualAmount || 0) > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-primary mb-2"
+                    onClick={() =>
+                      onAddToPreparado({
+                        itemId: item.id,
+                        quantity: 1,
+                        label: item.name,
+                      })
+                    }
+                  >
+                    Agregar a preparado
+                  </button>
                 )}
                 <p className="text-secondary small mb-0">
                   Para pasarlo a códigos, un administrador lo cambia en Actualizar stock.

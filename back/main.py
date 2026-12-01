@@ -56,6 +56,7 @@ import existencias
 import sysadmin
 import transportes
 import reports
+import preparados
 from item_categories import category_is_consumable, category_units_by_name, normalize_lookup, seed_categories
 from pydantic import BaseModel
 from observations import add_unit_observation
@@ -141,6 +142,7 @@ app.include_router(existencias.router)
 app.include_router(sysadmin.router)
 app.include_router(transportes.router)
 app.include_router(reports.router)
+app.include_router(preparados.router)
 
 models.Base.metadata.create_all(bind=engine)
 ensure_zone_schema()

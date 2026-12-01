@@ -18,6 +18,7 @@ STATUS_RETIRADA = "retirada"
 STATUS_CONSUMIDA = "consumida"
 STATUS_FUERA_DE_SERVICIO = "fuera_de_servicio"
 STATUS_TIRADA = "tirada"
+STATUS_PREPARADA = "preparada"
 REPAIR_PLACE = "Reparación"
 
 

@@ -14,3 +14,4 @@ class RetiroDTO(BaseModel):
     occurredAt: Optional[str] = None
     viajeId: Optional[int] = None
     zone_id: Optional[int] = None
+    ignorePreparedTripId: Optional[int] = None

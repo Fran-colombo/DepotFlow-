@@ -57,6 +57,8 @@ export function getStockBajoReport(threshold = 0) {
   });
 }
 
-export function getPendientesReport() {
-  return apiFetch("/admin/reports/analisis/pendientes");
+export function getPendientesReport(obra) {
+  return apiFetch("/admin/reports/analisis/pendientes", {
+    params: { obra: obra || undefined },
+  });
 }

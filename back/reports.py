@@ -10,17 +10,18 @@ from sqlalchemy.orm import Session
 import models
 from auth import get_current_user, require_admin
 from database import get_db
+from item_service import pending_amounts
 from notifications import (
     REPORT_KINDS,
     dump_item_ids,
     dump_kinds,
-    no_stock_lines,
     parse_item_ids,
     parse_kinds,
     pending_lines,
     seed_default_report,
     send_report,
 )
+from unit_service import pending_places_by_unit
 
 router = APIRouter(prefix="/admin", tags=["reports"])
 db_dependency = Annotated[Session, Depends(get_db)]
@@ -378,12 +379,21 @@ def report_consumo(
             "no se puede estimar un restock."
         )
 
+    pending = int(pending_amounts(db, [item.id]).get(item.id, 0))
+    obras = _pending_places_by_item(db, [item.id]).get(item.id) or []
+    total = int(item.totalAmount or 0)
+
     return {
         "item": {
             "id": item.id,
             "name": item.name,
             "category": item.category or "",
             "stock": stock,
+            "depot": stock,
+            "total": total,
+            "pending": pending,
+            "obras": obras,
+            "track_units": bool(item.track_units),
         },
         "range": {"from": start.isoformat(), "to": end.isoformat(), "days": range_days},
         "totals": {
@@ -415,6 +425,34 @@ def report_consumo(
     }
 
 
+def _pending_places_by_item(db, item_ids):
+    ids = [item_id for item_id in (item_ids or []) if item_id is not None]
+    if not ids:
+        return {}
+    rows = (
+        db.query(
+            models.History.itemId,
+            models.History.place,
+            func.coalesce(func.sum(models.History.amountNotReturned), 0),
+        )
+        .filter(
+            models.History.itemId.in_(ids),
+            models.History.action == models.ActionEnum.retiro,
+            models.History.turnback == False,
+            models.History.amountNotReturned > 0,
+        )
+        .group_by(models.History.itemId, models.History.place)
+        .all()
+    )
+    grouped = {}
+    for item_id, place, quantity in rows:
+        amount = int(quantity or 0)
+        if amount <= 0:
+            continue
+        grouped.setdefault(item_id, []).append({"place": place or "Sin obra", "quantity": amount})
+    return grouped
+
+
 @router.get("/reports/analisis/movimientos")
 def report_movimientos(
     db: db_dependency,
@@ -429,23 +467,24 @@ def report_movimientos(
     if start > end:
         raise HTTPException(status_code=400, detail="Desde no puede ser después de Hasta")
 
+    base_filter = [
+        func.date(models.History.date) >= start.isoformat(),
+        func.date(models.History.date) <= end.isoformat(),
+        or_(
+            models.History.hideFromHistorial.is_(False),
+            models.History.hideFromHistorial.is_(None),
+        ),
+    ]
     rows = (
         db.query(models.History.action, func.count(models.History.id), func.coalesce(func.sum(models.History.amountRetired), 0))
-        .filter(
-            func.date(models.History.date) >= start.isoformat(),
-            func.date(models.History.date) <= end.isoformat(),
-            or_(
-                models.History.hideFromHistorial.is_(False),
-                models.History.hideFromHistorial.is_(None),
-            ),
-        )
+        .filter(*base_filter)
         .group_by(models.History.action)
         .all()
     )
     labels = {
         "retiro": "Retiros",
         "devolucion": "Devoluciones",
-        "carga": "Ingresos / cargas",
+        "carga": "Ingresos / ajustes",
         "traslado": "Traslados",
         "descarte": "Tirados",
         "no_volvio": "No volvió",
@@ -461,9 +500,57 @@ def report_movimientos(
             "amount": int(amount or 0),
         })
     totals.sort(key=lambda row: row["label"])
+
+    detail_rows = (
+        db.query(models.History, models.Item.name, models.Item.category)
+        .join(models.Item, models.Item.id == models.History.itemId)
+        .filter(*base_filter)
+        .order_by(models.History.date.desc(), models.History.id.desc())
+        .limit(150)
+        .all()
+    )
+    history_ids = [history.id for history, *_rest in detail_rows]
+    pieces_by_history = defaultdict(list)
+    if history_ids:
+        links = (
+            db.query(models.HistoryUnit, models.ItemUnit.code, models.ItemUnit.name)
+            .join(models.ItemUnit, models.ItemUnit.id == models.HistoryUnit.unit_id)
+            .filter(models.HistoryUnit.history_id.in_(history_ids))
+            .all()
+        )
+        for link, code, piece_name in links:
+            pieces_by_history[link.history_id].append({
+                "code": code or "",
+                "name": piece_name or "",
+                "amount": int(link.amount or 0) or None,
+            })
+
+    details = []
+    for history, item_name, category in detail_rows:
+        action = history.action.value if hasattr(history.action, "value") else str(history.action)
+        pieces = pieces_by_history.get(history.id) or []
+        label = item_name or "Sin nombre"
+        if len(pieces) == 1:
+            piece = pieces[0]
+            label = f"{piece['code']} - {piece['name']}" if piece["name"] else (piece["code"] or label)
+        details.append({
+            "id": history.id,
+            "date": history.date.isoformat() if history.date else None,
+            "action": action,
+            "label": labels.get(action, action),
+            "item_name": item_name or "",
+            "category": category or "",
+            "amount": int(history.amountRetired or 0),
+            "place": history.place or "",
+            "person": history.personWhoTook or history.userName or "",
+            "note": history.note or "",
+            "pieces": pieces,
+        })
+
     return {
         "range": {"from": start.isoformat(), "to": end.isoformat()},
         "totals": totals,
+        "details": details,
     }
 
 
@@ -474,31 +561,94 @@ def report_stock_bajo(
     threshold: int = Query(0, ge=0),
 ):
     require_admin(current_user)
-    if threshold <= 0:
-        lines = no_stock_lines(db)
-        return {"threshold": 0, "data": lines}
-
+    limit = max(0, int(threshold or 0))
     items = (
         db.query(models.Item)
-        .filter(models.Item.status == 1, models.Item.actualAmount <= threshold)
+        .filter(models.Item.status == 1, models.Item.actualAmount <= limit)
         .order_by(models.Item.actualAmount.asc(), models.Item.name.asc())
         .all()
     )
+    item_ids = [item.id for item in items]
+    pending_by_item = pending_amounts(db, item_ids)
+    places_by_item = _pending_places_by_item(db, item_ids)
+
+    subcategories = []
+    for item in items:
+        depot = int(item.actualAmount or 0)
+        pending = int(pending_by_item.get(item.id, 0))
+        obras = places_by_item.get(item.id) or []
+        if depot <= 0 and pending <= 0:
+            status = "sin_stock"
+            status_label = "Sin stock"
+        elif depot <= 0 and pending > 0:
+            status = "sin_deposito"
+            status_label = "Sin stock en depósito"
+        else:
+            status = "bajo"
+            status_label = "Stock bajo en depósito"
+        subcategories.append({
+            "kind": "subcategory",
+            "item_id": item.id,
+            "label": item.name or "Sin nombre",
+            "category": item.category or "",
+            "depot": depot,
+            "total": int(item.totalAmount or 0),
+            "pending": pending,
+            "obras": obras,
+            "track_units": bool(item.track_units),
+            "status": status,
+            "status_label": status_label,
+        })
+
+    units = (
+        db.query(models.ItemUnit, models.Item)
+        .join(models.Item, models.Item.id == models.ItemUnit.item_id)
+        .filter(
+            models.Item.status == 1,
+            models.Item.track_units.is_(True),
+            models.ItemUnit.status.notin_(["en_stock", "tirada", "consumida"]),
+        )
+        .order_by(models.Item.name.asc(), models.ItemUnit.code.asc())
+        .all()
+    )
+    away_ids = [unit.id for unit, _item in units]
+    places_by_unit = pending_places_by_unit(db, away_ids)
+    pieces = []
+    for unit, item in units:
+        obras = places_by_unit.get(unit.id) or []
+        pending_qty = sum(int(row.get("quantity") or 0) for row in obras)
+        if pending_qty > 0:
+            status = "sin_deposito"
+            status_label = "Sin stock en depósito"
+        elif unit.status == "fuera_de_servicio":
+            status = "fuera"
+            status_label = "Fuera de servicio"
+        elif unit.status == "preparada":
+            status = "preparada"
+            status_label = "Preparada para retirar"
+        else:
+            status = "sin_stock"
+            status_label = "Sin stock"
+        pieces.append({
+            "kind": "piece",
+            "item_id": item.id,
+            "unit_id": unit.id,
+            "label": unit.name or unit.code or item.name,
+            "code": unit.code or "",
+            "category": item.category or "",
+            "item_name": item.name or "",
+            "status": status,
+            "status_label": status_label,
+            "unit_status": unit.status,
+            "obras": obras,
+            "pending": pending_qty,
+        })
+
     return {
-        "threshold": threshold,
-        "data": [
-            {
-                "item_id": item.id,
-                "label": item.name or "Sin nombre",
-                "subcategory": item.category or "Sin categoría",
-                "amount": int(item.actualAmount or 0),
-                "person": "Por cantidad" if not item.track_units else "Por código",
-                "obra": "",
-                "code": "",
-                "note": "",
-            }
-            for item in items
-        ],
+        "threshold": limit,
+        "subcategories": subcategories,
+        "pieces": pieces,
+        "data": subcategories,
     }
 
 
@@ -506,20 +656,29 @@ def report_stock_bajo(
 def report_pendientes_resumen(
     db: db_dependency,
     current_user: Annotated[dict, Depends(get_current_user)],
+    obra: Optional[str] = None,
 ):
     require_admin(current_user)
     lines = pending_lines(db)
+    for line in lines:
+        if line.get("date") is not None and hasattr(line["date"], "isoformat"):
+            line["date"] = line["date"].isoformat()
     by_obra = defaultdict(lambda: {"amount": 0, "lines": 0})
     for line in lines:
-        obra = line.get("obra") or "Sin obra"
-        by_obra[obra]["amount"] += int(line.get("amount") or 0)
-        by_obra[obra]["lines"] += 1
+        place = line.get("obra") or "Sin obra"
+        by_obra[place]["amount"] += int(line.get("amount") or 0)
+        by_obra[place]["lines"] += 1
+    selected = (obra or "").strip()
+    details = lines
+    if selected:
+        details = [line for line in lines if (line.get("obra") or "Sin obra") == selected]
     return {
         "total_lines": len(lines),
         "total_amount": sum(int(line.get("amount") or 0) for line in lines),
         "by_obra": [
-            {"obra": obra, **by_obra[obra]}
-            for obra in sorted(by_obra.keys(), key=lambda name: name.lower())
+            {"obra": place, **by_obra[place]}
+            for place in sorted(by_obra.keys(), key=lambda name: name.lower())
         ],
-        "data": lines[:200],
+        "selected_obra": selected or None,
+        "data": details,
     }
