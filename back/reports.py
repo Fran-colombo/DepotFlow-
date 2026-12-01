@@ -27,6 +27,7 @@ from notifications import (
     send_report,
 )
 from unit_service import (
+    REPAIR_PLACE,
     STATUS_CONSUMIDA,
     STATUS_EN_STOCK,
     STATUS_FUERA_DE_SERVICIO,
@@ -696,9 +697,18 @@ def report_pendientes_resumen(
     }
 
 
+def _inventario_place_label(place: str) -> str:
+    name = (place or "").strip()
+    if not name:
+        return ""
+    if name == REPAIR_PLACE or name.lower() in ("fuera de servicio", "en taller"):
+        return "En reparación"
+    return name
+
+
 def _inventario_unit_place(unit, item, places) -> str:
     if unit.status == STATUS_FUERA_DE_SERVICIO:
-        return "Fuera de servicio"
+        return "En reparación"
     if unit.status == STATUS_PREPARADA:
         return "Preparado para retirar"
     if unit.status == STATUS_EN_STOCK:
@@ -707,22 +717,24 @@ def _inventario_unit_place(unit, item, places) -> str:
         if shed and zone:
             return f"{shed} · {zone}"
         return zone or shed or "En depósito"
-    names = [row["place"] for row in (places or []) if row.get("place")]
-    return " · ".join(names) if names else "En obra"
+    names = [_inventario_place_label(row["place"]) for row in (places or []) if row.get("place")]
+    names = [name for name in names if name]
+    return " · ".join(dict.fromkeys(names)) if names else "En obra"
 
 
 def _inventario_item_place(item, obras) -> str:
-    names = [row["place"] for row in (obras or []) if row.get("place")]
+    names = [_inventario_place_label(row["place"]) for row in (obras or []) if row.get("place")]
+    names = [name for name in names if name]
     depot = int(item.actualAmount or 0)
     zone = item.zone.name if item and item.zone else None
     shed = item.shed.name if item and item.shed else None
     depot_label = " · ".join([part for part in (shed, zone) if part]) or "En depósito"
     if depot > 0 and names:
-        return f"{depot_label} · " + " · ".join(names)
+        return f"{depot_label} · " + " · ".join(dict.fromkeys(names))
     if depot > 0:
         return depot_label
     if names:
-        return " · ".join(names)
+        return " · ".join(dict.fromkeys(names))
     return "Sin stock"
 
 
@@ -748,7 +760,6 @@ def _inventario_payload(db: Session) -> dict:
             .filter(
                 models.ItemUnit.item_id.in_(coded_ids),
                 models.ItemUnit.status.notin_([STATUS_TIRADA, STATUS_CONSUMIDA]),
-                models.ItemUnit.is_broken.is_(False),
             )
             .order_by(models.ItemUnit.code.asc())
             .all()
@@ -821,47 +832,44 @@ def _inventario_payload(db: Session) -> dict:
             open_by_id[use.cart_id] = use
         if use.with_transport_id:
             open_by_id.setdefault(use.with_transport_id, use)
+    repair_place_by_id = {
+        row.transport_id: (row.place or "").strip()
+        for row in (
+            db.query(models.TransportRepair)
+            .filter(models.TransportRepair.returned_at.is_(None))
+            .all()
+        )
+    }
 
     fleet = []
     for row in transports:
-        if row.is_broken:
-            continue
         use = open_by_id.get(row.id)
         if row.in_repair:
-            place = "En taller"
-            detail = ""
+            workshop = repair_place_by_id.get(row.id) or ""
+            place = f"En reparación · {workshop}" if workshop else "En reparación"
         elif use:
-            if use.transport_id == row.id and row.kind == "auto":
-                place = "En uso"
-                detail = use.person or ""
-                extra = names.get(use.cart_id) or use.obra or ""
-                if extra:
-                    detail = f"{detail} · {extra}".strip(" ·")
+            obra = (use.obra or "").strip()
+            if obra:
+                place = obra
             elif use.cart_id == row.id or use.with_transport_id == row.id:
-                place = f"Con {names.get(use.transport_id) or 'un auto'}"
-                detail = use.person or ""
-            elif (use.obra or "").strip():
-                place = f"En la obra · {use.obra.strip()}"
-                detail = use.person or ""
+                place = names.get(use.transport_id) or "Fuera"
             else:
-                place = "Prestado"
-                detail = (use.external_vehicle or use.person or "").strip()
+                place = "Fuera"
         else:
             place = "En depósito"
-            detail = ""
         family = "auto" if row.kind == "auto" else "carro"
         fleet.append({
             "family": family,
             "family_label": "Auto" if family == "auto" else "Carro",
             "category": "Autos" if family == "auto" else "Carros",
             "name": row.name or "",
-            "description": detail,
+            "description": "",
             "code": row.plate or "",
             "quantity": 1,
             "depot": 0 if use or row.in_repair else 1,
             "pending": 1 if use or row.in_repair else 0,
             "place": place,
-            "detail": detail,
+            "detail": "",
             "transport_id": row.id,
         })
 
@@ -869,7 +877,7 @@ def _inventario_payload(db: Session) -> dict:
     autos = [row for row in fleet if row["family"] == "auto"]
     carros = [row for row in fleet if row["family"] == "carro"]
     return {
-        "excluded": "rotos",
+        "excluded": "tirados y usados",
         "totals": {
             "herramientas": len(tools),
             "autos": len(autos),

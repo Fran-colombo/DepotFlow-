@@ -374,7 +374,7 @@ const ReportesPage = () => {
       {tab === "analisis" && (
         <>
           <p className="text-secondary">
-            Miradas rápidas de inventario, consumo, ingresos, stock bajo y pendientes. El inventario lista cada subcategoría con su descripción y la cantidad total, más autos y carros, sin lo marcado como roto.
+            Miradas rápidas de inventario, consumo, ingresos, stock bajo y pendientes. El inventario lista cada subcategoría con su descripción y la cantidad total, más autos y carros, incluido lo que está en reparación.
           </p>
           <div className="d-flex flex-wrap gap-2 mb-3">
             {ANALYSIS_OPTIONS.map(([key, label]) => (
@@ -466,7 +466,7 @@ const ReportesPage = () => {
                 <div className="card-body">
                   <div className="d-flex flex-wrap justify-content-between gap-2 mb-3">
                     <div className="text-secondary small">
-                      Subcategorías con su descripción y la cantidad total (depósito + obra), sin lo marcado como roto.
+                      Subcategorías con su descripción y la cantidad total (depósito, obra y reparación). No entra lo tirado ni lo ya usado.
                     </div>
                     <button
                       type="button"
