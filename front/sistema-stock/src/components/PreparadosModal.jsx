@@ -412,6 +412,16 @@ const PreparadosModal = ({
     setTab("armar");
   };
 
+  const dropActiveDraft = (goToLista = false) => {
+    setDrafts((current) => {
+      const next = current.filter((row) => row.id !== activeDraftId);
+      setActiveDraftId(next.find((d) => d.lines?.length)?.id || next[0]?.id || null);
+      if (goToLista || !next.length) setTab("lista");
+      return next;
+    });
+    setPickingItem(null);
+  };
+
   const removeActiveCart = async () => {
     if (!activeDraftId) return;
     const editingReady = Boolean(activeDraft?.tripId);
@@ -426,13 +436,19 @@ const PreparadosModal = ({
       tone: "danger",
     });
     if (!ok) return;
-    setDrafts((current) => {
-      const next = current.filter((row) => row.id !== activeDraftId);
-      setActiveDraftId(next.find((d) => d.lines?.length)?.id || next[0]?.id || null);
-      if (!next.length) setTab("lista");
-      return next;
+    dropActiveDraft(!editingReady);
+  };
+
+  const cancelEditReady = async () => {
+    if (!activeDraft?.tripId) return;
+    const ok = await askConfirm({
+      title: "Cancelar cambios",
+      message: "Se descartan los cambios. El preparado listo no se borra. ¿Cancelar?",
+      confirmLabel: "Cancelar cambios",
+      tone: "danger",
     });
-    setPickingItem(null);
+    if (!ok) return;
+    dropActiveDraft(true);
   };
 
   const addLinesToActive = (lines) => {
@@ -951,6 +967,11 @@ const PreparadosModal = ({
                   <button type="button" className="btn btn-outline-secondary" disabled={saving} onClick={handleClose}>
                     Cerrar
                   </button>
+                  {activeDraft?.tripId ? (
+                    <button type="button" className="btn btn-outline-danger" disabled={saving} onClick={cancelEditReady}>
+                      Cancelar
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className="btn btn-success"
