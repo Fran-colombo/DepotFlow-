@@ -44,6 +44,8 @@ const PrepararChoiceModal = ({ open, item, onClose, onChosen }) => {
     });
   };
 
+  const canContinue = mode !== "existing" || Boolean(selectedId);
+
   return (
     <div
       className="modal show d-block fade"
@@ -52,7 +54,13 @@ const PrepararChoiceModal = ({ open, item, onClose, onChosen }) => {
       onClick={onClose}
     >
       <div className="modal-dialog modal-dialog-centered" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-content">
+        <form
+          className="modal-content"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (canContinue) confirm();
+          }}
+        >
           <div className="modal-header">
             <h5 className="modal-title mb-0">Preparar para retirar</h5>
             <button type="button" className="btn-close" aria-label="Cerrar" onClick={onClose} />
@@ -112,15 +120,14 @@ const PrepararChoiceModal = ({ open, item, onClose, onChosen }) => {
               Cancelar
             </button>
             <button
-              type="button"
+              type="submit"
               className="btn btn-success"
-              disabled={mode === "existing" && !selectedId}
-              onClick={confirm}
+              disabled={!canContinue}
             >
               Continuar
             </button>
           </div>
-        </div>
+        </form>
       </div>
     </div>
   );

@@ -5,6 +5,7 @@ import {
   deshacerPreparado,
   listPreparados,
   retirarPreparado,
+  updatePreparado,
 } from "../api/preparados";
 import { getItems, getUnitByCode } from "../api/items";
 import { getObras } from "../api/obras";
@@ -20,6 +21,7 @@ import {
   draftPiecesCount,
   loadPreparadosDrafts,
   newDraft,
+  draftFromTrip,
   savePreparadosDrafts,
 } from "../utils/preparadosDrafts";
 
@@ -31,10 +33,10 @@ const mergeLines = (currentLines, incoming) => {
     if (!line) return;
     const key = lineKey(line);
     const existing = next.find((row) => lineKey(row) === key);
-    if (existing && !line.code && !line.unitId) {
+    if (existing) {
       existing.quantity = Number(existing.quantity || 0) + Number(line.quantity || 1);
       if (line.label) existing.label = line.label;
-    } else if (!existing) {
+    } else {
       next.push({
         itemId: line.itemId,
         quantity: Number(line.quantity || 1),
@@ -71,7 +73,7 @@ const ConfirmDialog = ({
     <div
       className="modal show d-block fade"
       tabIndex="-1"
-      style={{ backgroundColor: "rgba(0,0,0,0.55)", zIndex: 1090 }}
+      style={{ backgroundColor: "rgba(0,0,0,0.55)", zIndex: 2000 }}
       onClick={() => !busy && onCancel?.()}
     >
       <div className="modal-dialog modal-dialog-centered" onClick={(e) => e.stopPropagation()}>
@@ -164,6 +166,17 @@ const PreparadosModal = ({
     drafts.forEach((draft) => {
       (draft.lines || []).forEach((line) => {
         map.set(line.itemId, (map.get(line.itemId) || 0) + Number(line.quantity || 1));
+      });
+    });
+    return map;
+  }, [drafts]);
+
+  const reservedByUnitId = useMemo(() => {
+    const map = new Map();
+    drafts.forEach((draft) => {
+      (draft.lines || []).forEach((line) => {
+        if (line.unitId == null) return;
+        map.set(line.unitId, (map.get(line.unitId) || 0) + Number(line.quantity || 1));
       });
     });
     return map;
@@ -384,15 +397,32 @@ const PreparadosModal = ({
     setTab("armar");
   };
 
+  const resumeTrip = (trip) => {
+    if (!trip?.id) return;
+    const existing = drafts.find((draft) => Number(draft.tripId) === Number(trip.id));
+    if (existing) {
+      setActiveDraftId(existing.id);
+      setTab("armar");
+      return;
+    }
+    const draft = draftFromTrip(trip);
+    setDrafts((current) => [...current, draft]);
+    setActiveDraftId(draft.id);
+    setTab("armar");
+  };
+
   const removeActiveCart = async () => {
     if (!activeDraftId) return;
+    const editingReady = Boolean(activeDraft?.tripId);
     const ok = await askConfirm({
       title: "Quitar carrito",
-      message: activeDraft?.lines?.length
-        ? "Se pierde lo armado de este carrito (aún no reservado en el servidor). ¿Quitar?"
-        : "¿Quitar este carrito?",
+      message: editingReady
+        ? "Se descartan los cambios de este carrito. El preparado listo sigue en el servidor hasta que lo retires o lo deshagas. ¿Quitar?"
+        : activeDraft?.lines?.length
+          ? "Se pierde lo armado de este carrito (aún no reservado en el servidor). ¿Quitar?"
+          : "¿Quitar este carrito?",
       confirmLabel: "Quitar carrito",
-      danger: true,
+      tone: "danger",
     });
     if (!ok) return;
     setDrafts((current) => {
@@ -430,26 +460,36 @@ const PreparadosModal = ({
       return;
     }
     const pieces = draftPiecesCount(draft);
+    const editingReady = Boolean(draft.tripId);
     const ok = await askConfirm({
-      title: "Preparar para retirar",
+      title: editingReady ? "Actualizar preparado" : "Preparar para retirar",
       message:
         `Carrito "${draftDisplayName(draft)}", obra ${draft.place}.\n` +
         `Te llevás ${pieces}: ${describeDraftContents(draft)}.\n\n` +
-        "Queda reservado hasta que lo retiren o lo deshagas. ¿Continuar?",
-      confirmLabel: "Preparar para retirar",
+        (editingReady
+          ? "Se actualiza el mismo preparado listo. ¿Continuar?"
+          : "Queda reservado hasta que lo retiren o lo deshagas. ¿Continuar?"),
+      confirmLabel: editingReady ? "Actualizar" : "Preparar para retirar",
       tone: "success",
     });
     if (!ok) return;
     setSaving(true);
     setError("");
     try {
-      await createPreparado(draft);
+      if (draft.tripId) {
+        await updatePreparado(draft.tripId, draft);
+      } else {
+        await createPreparado(draft);
+      }
       setDrafts((current) => {
         const next = current.filter((row) => row.id !== draft.id);
         setActiveDraftId(next.find((d) => d.lines?.length)?.id || next[0]?.id || null);
         return next;
       });
-      setFeedback({ type: "success", message: "Quedó preparado para retirar." });
+      setFeedback({
+        type: "success",
+        message: draft.tripId ? "Se actualizó el preparado." : "Quedó preparado para retirar.",
+      });
       setTab("lista");
       await load();
       onChanged?.();
@@ -665,6 +705,7 @@ const PreparadosModal = ({
                       alreadyReserved={reservedQtyByItem.get(pickingItem.itemId) || 0}
                       takenUnitIds={takenAcrossDrafts.takenUnitIds}
                       takenCodes={takenAcrossDrafts.takenCodes}
+                      reservedByUnitId={reservedByUnitId}
                       preselectUnitId={pickingItem.unitId}
                       preselectCode={pickingItem.code}
                       askConfirm={askConfirm}
@@ -867,18 +908,7 @@ const PreparadosModal = ({
                                   type="button"
                                   className="btn btn-sm btn-outline-primary"
                                   disabled={saving}
-                                  onClick={() => {
-                                    const draft = newDraft(
-                                      (trip.place || "").trim()
-                                        ? `Más para ${trip.place}`
-                                        : ""
-                                    );
-                                    draft.place = trip.place || "";
-                                    draft.note = trip.note || "";
-                                    setDrafts((current) => [...current, draft]);
-                                    setActiveDraftId(draft.id);
-                                    setTab("armar");
-                                  }}
+                                  onClick={() => resumeTrip(trip)}
                                 >
                                   Seguir preparando
                                 </button>
@@ -927,7 +957,7 @@ const PreparadosModal = ({
                     disabled={saving || !activeDraft?.lines?.length}
                     onClick={saveDraft}
                   >
-                    {saving ? "Guardando…" : "Preparar para retirar"}
+                    {saving ? "Guardando…" : activeDraft?.tripId ? "Actualizar preparado" : "Preparar para retirar"}
                   </button>
                 </>
               ) : (

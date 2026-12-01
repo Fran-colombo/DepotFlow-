@@ -33,7 +33,20 @@ export function updatePreparado(tripId, data) {
   return apiFetch(`/preparados/${tripId}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
+    body: JSON.stringify({
+      place: data.place || undefined,
+      pickup_person: data.pickup_person,
+      note: data.note,
+      lines: Array.isArray(data.lines)
+        ? data.lines.map((line) => ({
+            itemId: line.itemId,
+            quantity: line.quantity || 1,
+            code: line.code || undefined,
+            unitId: line.unitId || undefined,
+            label: line.label || undefined,
+          }))
+        : undefined,
+    }),
   });
 }
 

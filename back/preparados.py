@@ -13,7 +13,7 @@ from dtos import retiroDTO
 from historial import _retirar_item, now
 from item_categories import category_is_consumable
 from obras import require_active_obra
-from stock_reservation import available_quantity
+from stock_reservation import available_quantity, reserved_unit_quantity
 from unit_service import STATUS_EN_STOCK, STATUS_PREPARADA, find_unit_by_code
 
 router = APIRouter(prefix="/preparados", tags=["preparados"])
@@ -39,6 +39,8 @@ class PreparedCreateDTO(BaseModel):
 class PreparedUpdateDTO(BaseModel):
     pickup_person: Optional[str] = None
     note: Optional[str] = None
+    place: Optional[str] = None
+    lines: Optional[List[PreparedLineDTO]] = None
 
 
 class PreparedRetirarDTO(BaseModel):
@@ -75,6 +77,95 @@ def _serialize_trip(trip: models.PreparedTrip) -> dict:
         "lines_count": len(trip.lines or []),
         "units_count": sum(int(line.quantity or 0) for line in (trip.lines or [])),
     }
+
+
+def _release_trip_units(db: Session, trip: models.PreparedTrip):
+    for line in trip.lines or []:
+        if not line.unit_id:
+            continue
+        unit = db.query(models.ItemUnit).filter(models.ItemUnit.id == line.unit_id).first()
+        if unit and unit.status == STATUS_PREPARADA:
+            unit.status = STATUS_EN_STOCK
+
+
+def _apply_lines(db: Session, trip: models.PreparedTrip, rows: List[PreparedLineDTO], exclude_trip_id: Optional[int] = None):
+    reserved_units = []
+    try:
+        for row in rows:
+            item = db.query(models.Item).filter(models.Item.id == row.itemId, models.Item.status == 1).first()
+            if not item:
+                raise HTTPException(status_code=404, detail="No está ese producto")
+            amount = int(row.quantity or 0)
+            if amount < 1:
+                raise HTTPException(status_code=400, detail="La cantidad tiene que ser mayor a 0")
+
+            unit = None
+            code = (row.code or "").strip() or None
+            if row.unitId:
+                unit = (
+                    db.query(models.ItemUnit)
+                    .filter(models.ItemUnit.id == row.unitId, models.ItemUnit.item_id == item.id)
+                    .first()
+                )
+            elif code:
+                unit = find_unit_by_code(db, code)
+                if unit and unit.item_id != item.id:
+                    raise HTTPException(status_code=400, detail=f"El código {code} no es de {item.name}")
+
+            if unit:
+                if item.track_units and unit.status != STATUS_EN_STOCK:
+                    raise HTTPException(status_code=400, detail=f"{unit.code} no está en depósito")
+                if item.inner_quantity:
+                    inside = max(1, int(unit.quantity or 1))
+                    already = reserved_unit_quantity(db, unit.id, exclude_trip_id)
+                    room = max(0, inside - already)
+                    if amount > room:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"En {unit.code} quedan {room} (hay {inside} adentro)",
+                        )
+                    line_qty = amount
+                    if amount >= inside:
+                        unit.status = STATUS_PREPARADA
+                        reserved_units.append(unit)
+                else:
+                    if item.track_units:
+                        unit.status = STATUS_PREPARADA
+                        reserved_units.append(unit)
+                    line_qty = 1
+                label = (row.label or "").strip() or unit.name or unit.code or item.name
+                code = unit.code
+                unit_id = unit.id
+            else:
+                available = available_quantity(db, item, exclude_trip_id)
+                if amount > available:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            f"Solo hay {available} disponibles por cantidad de {item.name} "
+                            "(el resto puede estar en códigos o ya preparado)"
+                        ),
+                    )
+                line_qty = amount
+                label = (row.label or item.name or "").strip() or item.name
+                unit_id = None
+                code = None
+
+            db.add(
+                models.PreparedTripLine(
+                    trip_id=trip.id,
+                    item_id=item.id,
+                    quantity=line_qty,
+                    unit_id=unit_id,
+                    code=code,
+                    label=label,
+                )
+            )
+        return reserved_units
+    except Exception:
+        for unit in reserved_units:
+            unit.status = STATUS_EN_STOCK
+        raise
 
 
 def _load_ready(db: Session, trip_id: int) -> models.PreparedTrip:
@@ -164,69 +255,10 @@ def create_preparado(
     db.add(trip)
     db.flush()
 
-    reserved_units = []
     try:
-        for row in dto.lines:
-            item = db.query(models.Item).filter(models.Item.id == row.itemId, models.Item.status == 1).first()
-            if not item:
-                raise HTTPException(status_code=404, detail="No está ese producto")
-            amount = int(row.quantity or 0)
-            if amount < 1:
-                raise HTTPException(status_code=400, detail="La cantidad tiene que ser mayor a 0")
-
-            unit = None
-            code = (row.code or "").strip() or None
-            if row.unitId:
-                unit = (
-                    db.query(models.ItemUnit)
-                    .filter(models.ItemUnit.id == row.unitId, models.ItemUnit.item_id == item.id)
-                    .first()
-                )
-            elif code:
-                unit = find_unit_by_code(db, code)
-                if unit and unit.item_id != item.id:
-                    raise HTTPException(status_code=400, detail=f"El código {code} no es de {item.name}")
-
-            if unit:
-                if item.track_units and unit.status != STATUS_EN_STOCK:
-                    raise HTTPException(status_code=400, detail=f"{unit.code} no está en depósito")
-                if item.track_units:
-                    unit.status = STATUS_PREPARADA
-                    reserved_units.append(unit)
-                line_qty = 1 if not item.inner_quantity else max(1, int(unit.quantity or 1))
-                label = unit.name or unit.code or item.name
-                code = unit.code
-                unit_id = unit.id
-            else:
-                # Cantidad sin código (también en productos con piezas: cupo híbrido)
-                available = available_quantity(db, item)
-                if amount > available:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=(
-                            f"Solo hay {available} disponibles por cantidad de {item.name} "
-                            "(el resto puede estar en códigos o ya preparado)"
-                        ),
-                    )
-                line_qty = amount
-                label = (row.label or item.name or "").strip() or item.name
-                unit_id = None
-                code = None
-
-            db.add(
-                models.PreparedTripLine(
-                    trip_id=trip.id,
-                    item_id=item.id,
-                    quantity=line_qty,
-                    unit_id=unit_id,
-                    code=code,
-                    label=label,
-                )
-            )
+        _apply_lines(db, trip, dto.lines)
         db.commit()
     except Exception:
-        for unit in reserved_units:
-            unit.status = STATUS_EN_STOCK
         db.rollback()
         raise
 
@@ -242,11 +274,24 @@ def update_preparado(
     current_user: Annotated[dict, Depends(get_current_user)],
 ):
     trip = _load_ready(db, trip_id)
-    if dto.pickup_person is not None:
-        trip.pickup_person = (dto.pickup_person or "").strip() or None
-    if dto.note is not None:
-        trip.note = (dto.note or "").strip() or None
-    db.commit()
+    try:
+        if dto.pickup_person is not None:
+            trip.pickup_person = (dto.pickup_person or "").strip() or None
+        if dto.note is not None:
+            trip.note = (dto.note or "").strip() or None
+        if dto.place is not None:
+            trip.place = require_active_obra(db, dto.place)
+        if dto.lines is not None:
+            if not dto.lines:
+                raise HTTPException(status_code=400, detail="Agregá al menos una línea")
+            _release_trip_units(db, trip)
+            trip.lines.clear()
+            db.flush()
+            _apply_lines(db, trip, dto.lines, exclude_trip_id=trip.id)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return _serialize_trip(_load_ready(db, trip_id))
 
 

@@ -6,8 +6,26 @@ export const newDraft = (name = "") => ({
   place: "",
   pickup_person: "",
   note: "",
+  tripId: null,
   lines: [],
 });
+
+export const draftFromTrip = (trip) => {
+  const place = (trip?.place || "").trim();
+  const draft = newDraft(place);
+  draft.tripId = trip?.id || null;
+  draft.place = place;
+  draft.pickup_person = trip?.pickup_person || "";
+  draft.note = trip?.note || "";
+  draft.lines = (trip?.lines || []).map((line) => ({
+    itemId: line.itemId || line.item_id,
+    quantity: Number(line.quantity || 1),
+    code: line.code || "",
+    unitId: line.unitId || line.unit_id || null,
+    label: line.label || line.item_name || "",
+  }));
+  return draft;
+};
 
 export const loadPreparadosDrafts = () => {
   try {
@@ -17,6 +35,7 @@ export const loadPreparadosDrafts = () => {
     const drafts = (Array.isArray(parsed?.drafts) ? parsed.drafts : []).map((draft) => ({
       ...draft,
       name: draft.name || "",
+      tripId: draft.tripId || null,
       lines: Array.isArray(draft.lines) ? draft.lines : [],
     }));
     return {

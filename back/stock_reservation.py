@@ -25,6 +25,24 @@ def reserved_quantity(
     return int(query.scalar() or 0)
 
 
+def reserved_unit_quantity(
+    db: Session,
+    unit_id: int,
+    exclude_trip_id: Optional[int] = None,
+) -> int:
+    query = (
+        db.query(func.coalesce(func.sum(models.PreparedTripLine.quantity), 0))
+        .join(models.PreparedTrip, models.PreparedTrip.id == models.PreparedTripLine.trip_id)
+        .filter(
+            models.PreparedTrip.status == "ready",
+            models.PreparedTripLine.unit_id == unit_id,
+        )
+    )
+    if exclude_trip_id:
+        query = query.filter(models.PreparedTrip.id != exclude_trip_id)
+    return int(query.scalar() or 0)
+
+
 def available_quantity(
     db: Session,
     item: models.Item,

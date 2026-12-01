@@ -17,13 +17,11 @@ const parseUnits = (res) => {
   };
 };
 
-const unitLine = (itemId, unit, innerQuantity, itemName) => ({
-  itemId,
-  quantity: innerQuantity ? Math.max(1, Number(unit.quantity || 1)) : 1,
-  code: unit.code || "",
-  unitId: unit.id,
-  label: unit.name || unit.code || itemName,
-});
+const remainingInside = (unit, reservedByUnitId) => {
+  const inside = Math.max(0, Number(unit.quantity || 0));
+  const reserved = Number(reservedByUnitId?.get?.(unit.id) || 0);
+  return Math.max(0, inside - reserved);
+};
 
 const PreparadoItemPicker = ({
   itemId,
@@ -32,6 +30,7 @@ const PreparadoItemPicker = ({
   alreadyReserved = 0,
   takenUnitIds = new Set(),
   takenCodes = new Set(),
+  reservedByUnitId = new Map(),
   preselectUnitId = null,
   preselectCode = "",
   onCancel,
@@ -46,8 +45,10 @@ const PreparadoItemPicker = ({
   const [innerQuantity, setInnerQuantity] = useState(false);
   const [units, setUnits] = useState([]);
   const [qty, setQty] = useState(1);
+  const [innerQty, setInnerQty] = useState(1);
   const [pieceQuery, setPieceQuery] = useState("");
   const [picked, setPicked] = useState({});
+  const [selectedUnitId, setSelectedUnitId] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -74,7 +75,7 @@ const PreparadoItemPicker = ({
         setInnerQuantity(inner);
         const available = parsed.units.filter((unit) => {
           if (unit.status && unit.status !== "en_stock") return false;
-          if (inner && Number(unit.quantity || 0) <= 0) return false;
+          if (inner) return remainingInside(unit, reservedByUnitId) > 0;
           if (unit.id != null && takenUnitIds.has(unit.id)) return false;
           if (unit.code && takenCodes.has(String(unit.code))) return false;
           return true;
@@ -88,9 +89,17 @@ const PreparadoItemPicker = ({
           (wantId != null && Number(unit.id) === wantId)
           || (wantCode && String(unit.code || "") === wantCode)
         );
-        setPicked(pre ? { [pre.id]: true } : {});
-        if ((wantId != null || wantCode) && !pre) {
-          setError("Esa pieza ya no está disponible en depósito.");
+        if (inner) {
+          const auto = pre || (available.length === 1 ? available[0] : null);
+          setSelectedUnitId(auto ? auto.id : null);
+          setInnerQty(1);
+          setPicked({});
+        } else {
+          setPicked(pre ? { [pre.id]: true } : {});
+          setSelectedUnitId(null);
+          if ((wantId != null || wantCode) && !pre) {
+            setError("Esa pieza ya no está disponible en depósito.");
+          }
         }
       } catch (err) {
         if (!cancelled) setError(err.message || "No se pudo cargar");
@@ -101,10 +110,15 @@ const PreparadoItemPicker = ({
     return () => {
       cancelled = true;
     };
-  }, [itemId, itemLabel, depotAmount, alreadyReserved, takenUnitIds, takenCodes, preselectUnitId, preselectCode]);
+  }, [itemId, itemLabel, depotAmount, alreadyReserved, takenUnitIds, takenCodes, reservedByUnitId, preselectUnitId, preselectCode]);
 
   const maxQty = Math.max(0, stock - Number(alreadyReserved || 0));
   const pickedUnits = useMemo(() => units.filter((unit) => picked[unit.id]), [units, picked]);
+  const selectedUnit = useMemo(
+    () => units.find((unit) => unit.id === selectedUnitId) || null,
+    [units, selectedUnitId]
+  );
+  const innerRoom = selectedUnit ? remainingInside(selectedUnit, reservedByUnitId) : 0;
   const filtered = useMemo(() => {
     const q = pieceQuery.trim().toLowerCase();
     if (!q) return units;
@@ -151,26 +165,24 @@ const PreparadoItemPicker = ({
     }]);
   };
 
-  const submitCoded = async () => {
+  const submitPieces = async () => {
     const pieces = pickedUnits;
     if (!pieces.length) {
-      setError(innerQuantity ? "Tildá al menos un código." : "Tildá al menos una pieza.");
+      setError("Tildá al menos una pieza.");
       return;
     }
-    const lines = pieces.map((unit) => unitLine(itemId, unit, innerQuantity, itemName));
-    const total = lines.reduce((sum, line) => sum + Number(line.quantity || 1), 0);
-    const pieceNote = pieces
-      .map((unit) => {
-        const inside = innerQuantity ? ` · ${Math.max(1, Number(unit.quantity || 1))} adentro` : "";
-        return `• ${unit.name || unit.code} (${unit.code})${inside}`;
-      })
-      .join("\n");
+    const lines = pieces.map((unit) => ({
+      itemId,
+      quantity: 1,
+      code: unit.code || "",
+      unitId: unit.id,
+      label: unit.name || unit.code || itemName,
+    }));
+    const pieceNote = pieces.map((unit) => `• ${unit.name || unit.code} (${unit.code})`).join("\n");
     const ok = askConfirm
       ? await askConfirm({
           title: "Agregar al carrito",
-          message: innerQuantity
-            ? `Te llevás ${pieces.length} código(s) de ${itemName} (${total} en total).\n${pieceNote}`
-            : `Te llevás ${pieces.length} × ${itemName}.\n${pieceNote}`,
+          message: `Te llevás ${pieces.length} × ${itemName}.\n${pieceNote}`,
           confirmLabel: `Agregar ${pieces.length}`,
         })
       : true;
@@ -178,12 +190,52 @@ const PreparadoItemPicker = ({
     onConfirm?.(lines);
   };
 
-  const addCount = trackUnits ? pickedUnits.length : Math.max(0, Number(qty) || 0);
+  const submitInner = async () => {
+    if (!selectedUnit) {
+      setError("Elegí el código.");
+      return;
+    }
+    const total = Math.max(0, Number(innerQty) || 0);
+    if (total < 1) {
+      setError("Poné cuántos te llevás de ese código.");
+      return;
+    }
+    if (total > innerRoom) {
+      setError(`En ${selectedUnit.code} quedan ${innerRoom}.`);
+      return;
+    }
+    const label = selectedUnit.name || selectedUnit.code || itemName;
+    const ok = askConfirm
+      ? await askConfirm({
+          title: "Agregar al carrito",
+          message: `Te llevás ${total} × ${label} (${selectedUnit.code}). Hay ${Math.max(0, Number(selectedUnit.quantity || 0))} adentro.`,
+          confirmLabel: `Agregar ${total}`,
+        })
+      : true;
+    if (!ok) return;
+    onConfirm?.([{
+      itemId,
+      quantity: total,
+      code: selectedUnit.code || "",
+      unitId: selectedUnit.id,
+      label,
+    }]);
+  };
+
+  const addCount = innerQuantity
+    ? Math.max(0, Number(innerQty) || 0)
+    : trackUnits
+      ? pickedUnits.length
+      : Math.max(0, Number(qty) || 0);
   const canAdd = loading
     ? false
-    : trackUnits
-      ? units.length > 0
-      : maxQty >= 1;
+    : innerQuantity
+      ? Boolean(selectedUnit) && innerRoom > 0
+      : trackUnits
+        ? units.length > 0
+        : maxQty >= 1;
+
+  const submit = innerQuantity ? submitInner : trackUnits ? submitPieces : submitQuantity;
 
   return (
     <div className="border rounded p-3 mb-3">
@@ -191,16 +243,73 @@ const PreparadoItemPicker = ({
       {error && <div className="alert alert-warning py-2">{error}</div>}
       {loading ? (
         <div className="text-secondary">Cargando…</div>
+      ) : innerQuantity ? (
+        <>
+          <p className="small text-secondary mb-2">
+            Elegí el código y cuántos te llevás de ese código. No se lleva todo si no lo pedís.
+          </p>
+          {units.length === 0 ? (
+            <div className="app-muted small">No hay códigos con cantidad disponible.</div>
+          ) : (
+            <>
+              <div className="form-label">¿De qué código?</div>
+              <div className="vstack gap-1 mb-3" style={{ maxHeight: 180, overflow: "auto" }}>
+                {units.map((unit) => {
+                  const room = remainingInside(unit, reservedByUnitId);
+                  return (
+                    <label key={unit.id} className="d-flex align-items-center gap-2 small mb-0">
+                      <input
+                        type="radio"
+                        name={`prep-inner-${itemId}`}
+                        checked={selectedUnitId === unit.id}
+                        onChange={() => {
+                          setSelectedUnitId(unit.id);
+                          setInnerQty(1);
+                          setError("");
+                        }}
+                      />
+                      <span>
+                        {unit.name || unit.code}
+                        {unit.code ? ` (${unit.code})` : ""}
+                        {` · ${room} de ${Math.max(0, Number(unit.quantity || 0))} adentro`}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+              {selectedUnit && (
+                <>
+                  <label className="form-label">¿Cuántos te llevás de este código?</label>
+                  <div className="d-flex flex-wrap align-items-center gap-2 mb-1">
+                    <div style={{ maxWidth: 120 }}>
+                      <NumberInput
+                        className="form-control"
+                        min="1"
+                        max={Math.max(innerRoom, 1)}
+                        value={innerQty}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setInnerQty(next);
+                          if (Number(next) > innerRoom) setError(`Quedan ${innerRoom}.`);
+                          else setError("");
+                        }}
+                      />
+                    </div>
+                    <span className="small text-secondary">Quedan <strong>{innerRoom}</strong> en {selectedUnit.code}.</span>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </>
       ) : trackUnits ? (
         <>
           <p className="small text-secondary mb-2">
-            {innerQuantity
-              ? "Tildá los códigos que se llevan. Cada uno tiene una cantidad adentro."
-              : "Tildá las piezas que se llevan. El número es cuántas marques."}
-            {" "}Hay <strong>{units.length}</strong> {innerQuantity ? "código(s)" : "pieza(s)"} en depósito.
+            Tildá las piezas que se llevan. El número es cuántas marques.
+            {" "}Hay <strong>{units.length}</strong> pieza(s) en depósito.
           </p>
           {units.length === 0 ? (
-            <div className="app-muted small">No hay {innerQuantity ? "códigos" : "piezas"} disponibles en depósito.</div>
+            <div className="app-muted small">No hay piezas disponibles en depósito.</div>
           ) : (
             <>
               <input
@@ -220,7 +329,6 @@ const PreparadoItemPicker = ({
                     <span>
                       {unit.name || unit.code}
                       {unit.code ? ` (${unit.code})` : ""}
-                      {innerQuantity ? ` · ${Math.max(0, Number(unit.quantity || 0))} adentro` : ""}
                     </span>
                   </label>
                 ))}
@@ -258,8 +366,8 @@ const PreparadoItemPicker = ({
         <button
           type="button"
           className="btn btn-sm btn-primary"
-          disabled={!canAdd || (trackUnits ? addCount < 1 : maxQty < 1)}
-          onClick={trackUnits ? submitCoded : submitQuantity}
+          disabled={!canAdd || addCount < 1}
+          onClick={submit}
         >
           Agregar {addCount}
         </button>
