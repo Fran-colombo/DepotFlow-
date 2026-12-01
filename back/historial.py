@@ -194,6 +194,9 @@ def read_history(
     month: Optional[int] = None,
     year: Optional[int] = None,
     day: Optional[int] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    include_hidden: bool = False,
     page: int = Query(1, ge=1),
     page_size: int = Query(DEFAULT_PAGE_SIZE, le=MAX_PAGE_SIZE)
 ):
@@ -216,11 +219,12 @@ def read_history(
             )
             .join(models.Item, models.History.itemId == models.Item.id)
             .join(models.Shed, models.Item.shed_id == models.Shed.id)
-            .filter(
+        )
+        if not include_hidden:
+            query = query.filter(
                 (models.History.hideFromHistorial.is_(False))
                 | (models.History.hideFromHistorial.is_(None))
             )
-        )
 
         if item_name:
             piece_match = (
@@ -263,7 +267,14 @@ def read_history(
             query = query.filter(models.Item.category.ilike(f"%{item_category}%"))
         if shedId:
             query = query.filter(models.Item.shed_id == shedId)
-        if month and year:
+        from_key = (date_from or "").strip()[:10]
+        to_key = (date_to or "").strip()[:10]
+        if from_key or to_key:
+            if from_key:
+                query = query.filter(func.date(models.History.date) >= from_key)
+            if to_key:
+                query = query.filter(func.date(models.History.date) <= to_key)
+        elif month and year:
             query = query.filter(
                 func.strftime('%m', models.History.date) == f"{month:02d}",
                 func.strftime('%Y', models.History.date) == str(year)

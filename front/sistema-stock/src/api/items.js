@@ -174,6 +174,9 @@ export async function createItem(data) {
       inner_quantity: Boolean(data.inner_quantity),
       codes: data.codes && data.codes.length ? data.codes : undefined,
       ...(data.code_prefix ? { code_prefix: data.code_prefix } : {}),
+      ...(data.stock_entry ? { stock_entry: data.stock_entry } : {}),
+      ...(data.entry_note ? { entry_note: data.entry_note } : {}),
+      ...(data.entry_person ? { entry_person: data.entry_person } : {}),
     }),
   });
 }
@@ -219,9 +222,9 @@ export const getFilteredHistorial = async (filters = {}, page = 1, pageSize = 10
     action: filters.action || undefined,
     item_category: filters.category || undefined,
     shedId: filters.shed || undefined,
-    month: filters.showAll ? undefined : (filters.month || undefined),
-    year: filters.showAll ? undefined : (filters.year || undefined),
-    day: filters.showAll ? undefined : (filters.day || undefined),
+    date_from: filters.showAll ? undefined : (filters.dateFrom || undefined),
+    date_to: filters.showAll ? undefined : (filters.dateTo || undefined),
+    include_hidden: filters.includeHidden || filters.showAll || undefined,
     page: page,
     page_size: pageSize,
   };

@@ -36,7 +36,7 @@ import zones
 from seed_admin import seed_admin_from_env
 from item_service import ItemServiceError, adjust_item_stock, create_item, item_unplaced_amount, pending_amounts, unplaced_amount
 from zone_stock import empty_duplicate_filter, item_ids_in_zone, location_zone_label, places_by_item_ids
-from item_import import build_import_template, import_items_from_excel
+from item_import import build_import_template, import_items_from_excel, record_carga
 from item_transfer import (
     ExportChecklistRequest,
     build_transfer_checklist,
@@ -425,6 +425,34 @@ def getItemById(item_id: int, db: item_dependency):
 
 
 @app.post("/")
+def _stock_entry_mode(value: Optional[str]) -> str:
+    mode = (value or "ingreso").strip().lower()
+    return "ajuste" if mode == "ajuste" else "ingreso"
+
+
+def _item_shed_place(item) -> str:
+    shed = getattr(item, "shed", None)
+    if shed and getattr(shed, "name", None):
+        return shed.name
+    return ""
+
+
+def _record_stock_entry(db, item, quantity: int, current_user: dict, stock_entry: Optional[str], entry_note: Optional[str], entry_person: Optional[str]):
+    if quantity is None or int(quantity) <= 0:
+        return
+    mode = _stock_entry_mode(stock_entry)
+    record_carga(
+        db,
+        item,
+        int(quantity),
+        current_user,
+        entry_person or "",
+        _item_shed_place(item),
+        note=entry_note,
+        hide_from_historial=(mode == "ajuste"),
+    )
+
+
 def createItem(
     item: itemDTO.ItemCreateDTO,
     db: item_dependency,
@@ -445,6 +473,17 @@ def createItem(
             code_prefix=item.code_prefix,
             aliases=item.aliases,
         )
+        if not item.track_units and (item.quantity or 0) > 0:
+            db.refresh(created)
+            _record_stock_entry(
+                db,
+                created,
+                item.quantity,
+                current_user,
+                item.stock_entry,
+                item.entry_note,
+                item.entry_person,
+            )
         return {
             "id": created.id,
             "name": created.name,
@@ -618,6 +657,22 @@ def update_item_by_id(
                 raise ItemServiceError("No hay cambios para guardar")
             db.commit()
             db.refresh(item)
+            if pieces:
+                added_qty = 0
+                for piece in pieces:
+                    try:
+                        added_qty += max(1, int(piece.quantity or 1))
+                    except (TypeError, ValueError):
+                        added_qty += 1
+                _record_stock_entry(
+                    db,
+                    item,
+                    added_qty,
+                    current_user,
+                    item_update.stock_entry,
+                    item_update.entry_note,
+                    item_update.entry_person,
+                )
             return {
                 "id": item.id,
                 "actualAmount": item.actualAmount,
@@ -679,6 +734,16 @@ def update_item_by_id(
             names_by_code=names_by_code,
             zone_id=item_update.zone_id,
         )
+        if quantity_change > 0:
+            _record_stock_entry(
+                db,
+                updated,
+                quantity_change,
+                current_user,
+                item_update.stock_entry,
+                item_update.entry_note,
+                item_update.entry_person,
+            )
     except ItemServiceError as e:
         db.rollback()
         raise HTTPException(status_code=e.status_code, detail=e.message)

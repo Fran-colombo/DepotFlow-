@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   addObservation,
   deleteUnitImage,
@@ -1640,7 +1641,20 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "" }) =
           <div className="modal-header">
             <div>
               <h5 className="modal-title mb-0">{item.name}</h5>
-              <div className="text-secondary small">{item.category}</div>
+              <div className="text-secondary small">
+                {item.category}
+                {isAdmin && item?.id ? (
+                  <>
+                    {" · "}
+                    <Link
+                      to={`/admin/reportes?tab=analisis&view=consumo&item=${item.id}`}
+                      onClick={onClose}
+                    >
+                      Ver consumo
+                    </Link>
+                  </>
+                ) : null}
+              </div>
             </div>
             <button type="button" className="btn-close" aria-label="Cerrar" onClick={onClose}></button>
           </div>

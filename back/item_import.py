@@ -80,7 +80,17 @@ def _is_empty_row(row_data: dict) -> bool:
     )
 
 
-def record_carga(db: Session, item, quantity: int, current_user: dict, person_who_brought: str, place: str):
+def record_carga(
+    db: Session,
+    item,
+    quantity: int,
+    current_user: dict,
+    person_who_brought: str,
+    place: str,
+    note: str = None,
+    hide_from_historial: bool = False,
+    occurred_at: datetime = None,
+):
     user_id = current_user["user_id"]
     try:
         user_name = get_user_name_by_id(db, user_id)
@@ -95,10 +105,11 @@ def record_carga(db: Session, item, quantity: int, current_user: dict, person_wh
         personWhoTook=responsable,
         amountRetired=quantity,
         amountNotReturned=None,
-        date=datetime.now(TIMEZONE),
-        place=place,
+        date=occurred_at or datetime.now(TIMEZONE),
+        place=place or "",
+        note=(note or "").strip() or None,
         turnback=True,
-        hideFromHistorial=False,
+        hideFromHistorial=bool(hide_from_historial),
     )
     db.add(history)
     db.commit()

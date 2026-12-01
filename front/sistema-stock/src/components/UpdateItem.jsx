@@ -74,6 +74,14 @@ const UpdateItemModal = ({
     action: "add",
     codesText: "",
     zone_id: "",
+    stock_entry: "ingreso",
+    entry_note: "",
+    entry_person: "",
+  });
+  const [createEntry, setCreateEntry] = useState({
+    stock_entry: "ingreso",
+    entry_note: "",
+    entry_person: "",
   });
   const [newPieces, setNewPieces] = useState([]);
   const [existingPieces, setExistingPieces] = useState([]);
@@ -122,6 +130,14 @@ const UpdateItemModal = ({
       action: "add",
       codesText: "",
       zone_id: "",
+      stock_entry: "ingreso",
+      entry_note: "",
+      entry_person: "",
+    });
+    setCreateEntry({
+      stock_entry: "ingreso",
+      entry_note: "",
+      entry_person: "",
     });
     setNewPieces([]);
     setExistingPieces([]);
@@ -641,6 +657,13 @@ const UpdateItemModal = ({
           track_units: !formData.quantityOnly,
           inner_quantity: markedInner,
           code_prefix: formData.quantityOnly ? undefined : prefix.trim(),
+          ...(formData.quantityOnly
+            ? {
+                stock_entry: createEntry.stock_entry || "ingreso",
+                entry_note: createEntry.entry_note || undefined,
+                entry_person: createEntry.entry_person || undefined,
+              }
+            : {}),
         });
         refreshItems?.();
         if (formData.quantityOnly) {
@@ -702,6 +725,13 @@ const UpdateItemModal = ({
             ...(boxes.length ? { piece_names: boxes } : {}),
             ...(contents.length ? { contents } : {}),
             ...(renames.length ? { renames } : {}),
+            ...(boxes.length
+              ? {
+                  stock_entry: updateData.stock_entry || "ingreso",
+                  entry_note: updateData.entry_note || undefined,
+                  entry_person: updateData.entry_person || undefined,
+                }
+              : {}),
           });
           refreshItems?.();
           setStockRevision((value) => value + 1);
@@ -743,6 +773,9 @@ const UpdateItemModal = ({
               name: piece.name.trim(),
             })),
             ...(renames.length ? { renames } : {}),
+            stock_entry: updateData.stock_entry || "ingreso",
+            entry_note: updateData.entry_note || undefined,
+            entry_person: updateData.entry_person || undefined,
           });
           refreshItems?.();
           setCreatedLabels({
@@ -767,6 +800,13 @@ const UpdateItemModal = ({
           ...(updateTracksUnits && typedCodes.length ? { codes: typedCodes } : {}),
           ...(renames.length ? { renames } : {}),
           ...(askStockZone || updateData.zone_id ? { zone_id: Number(updateData.zone_id) } : {}),
+          ...(action === "add"
+            ? {
+                stock_entry: updateData.stock_entry || "ingreso",
+                entry_note: updateData.entry_note || undefined,
+                entry_person: updateData.entry_person || undefined,
+              }
+            : {}),
         });
         refreshItems?.();
         if (updated?.codes?.length && action === "add") {
@@ -1063,6 +1103,7 @@ const UpdateItemModal = ({
                   </div>
 
                   {formData.quantityOnly && (
+                  <>
                   <div className="mb-3">
                     <label className="form-label fw-bold">Cantidad:</label>
                     <NumberInput
@@ -1078,6 +1119,39 @@ const UpdateItemModal = ({
                       required
                     />
                   </div>
+                  <div className="mb-3">
+                    <label className="form-label fw-bold">Tipo de carga:</label>
+                    <select
+                      className="form-select"
+                      value={createEntry.stock_entry}
+                      onChange={(e) => setCreateEntry({ ...createEntry, stock_entry: e.target.value })}
+                    >
+                      <option value="ingreso">Ingreso (trajeron mercadería)</option>
+                      <option value="ajuste">Ajuste (corrección, poco registro)</option>
+                    </select>
+                  </div>
+                  {createEntry.stock_entry === "ingreso" && (
+                    <>
+                      <div className="mb-3">
+                        <label className="form-label">Quién lo trajo (opcional)</label>
+                        <PersonPicker
+                          value={createEntry.entry_person}
+                          onChange={(entry_person) => setCreateEntry({ ...createEntry, entry_person })}
+                          disabled={isLoading}
+                        />
+                      </div>
+                      <div className="mb-3">
+                        <label className="form-label">Nota (opcional)</label>
+                        <input
+                          className="form-control"
+                          value={createEntry.entry_note}
+                          onChange={(e) => setCreateEntry({ ...createEntry, entry_note: e.target.value })}
+                          placeholder="Ej. pedido de 100 pares"
+                        />
+                      </div>
+                    </>
+                  )}
+                  </>
                   )}
 
                   <div className="mb-3">
@@ -1502,6 +1576,46 @@ const UpdateItemModal = ({
                           Podés cargar varios códigos juntos y guardar una sola vez.
                         </div>
                       </div>
+                      {newPieces.length > 0 && (
+                        <>
+                          <div className="mb-3">
+                            <label className="form-label fw-bold">Tipo de carga:</label>
+                            <select
+                              className="form-select"
+                              value={updateData.stock_entry || "ingreso"}
+                              onChange={(e) =>
+                                setUpdateData({ ...updateData, stock_entry: e.target.value })
+                              }
+                            >
+                              <option value="ingreso">Ingreso (trajeron mercadería)</option>
+                              <option value="ajuste">Ajuste (corrección, poco registro)</option>
+                            </select>
+                          </div>
+                          {(updateData.stock_entry || "ingreso") === "ingreso" && (
+                            <>
+                              <div className="mb-3">
+                                <label className="form-label">Quién lo trajo (opcional)</label>
+                                <PersonPicker
+                                  value={updateData.entry_person || ""}
+                                  onChange={(entry_person) => setUpdateData({ ...updateData, entry_person })}
+                                  disabled={isLoading}
+                                />
+                              </div>
+                              <div className="mb-3">
+                                <label className="form-label">Nota (opcional)</label>
+                                <input
+                                  className="form-control"
+                                  value={updateData.entry_note || ""}
+                                  onChange={(e) =>
+                                    setUpdateData({ ...updateData, entry_note: e.target.value })
+                                  }
+                                  placeholder="Ej. pedí 100 y llegaron hoy"
+                                />
+                              </div>
+                            </>
+                          )}
+                        </>
+                      )}
                     </>
                   ) : (
                   <>
@@ -1538,6 +1652,50 @@ const UpdateItemModal = ({
                       <option value="rest">Quitar stock</option>
                     </select>
                   </div>
+
+                  {updateData.action === "add" && (
+                    <>
+                      <div className="mb-3">
+                        <label className="form-label fw-bold">Tipo de carga:</label>
+                        <select
+                          className="form-select"
+                          value={updateData.stock_entry || "ingreso"}
+                          onChange={(e) =>
+                            setUpdateData({ ...updateData, stock_entry: e.target.value })
+                          }
+                        >
+                          <option value="ingreso">Ingreso (trajeron mercadería)</option>
+                          <option value="ajuste">Ajuste (corrección, poco registro)</option>
+                        </select>
+                        <div className="form-text">
+                          El ingreso aparece en el Historial. El ajuste queda oculto salvo que lo incluyas.
+                        </div>
+                      </div>
+                      {(updateData.stock_entry || "ingreso") === "ingreso" && (
+                        <>
+                          <div className="mb-3">
+                            <label className="form-label">Quién lo trajo (opcional)</label>
+                            <PersonPicker
+                              value={updateData.entry_person || ""}
+                              onChange={(entry_person) => setUpdateData({ ...updateData, entry_person })}
+                              disabled={isLoading}
+                            />
+                          </div>
+                          <div className="mb-3">
+                            <label className="form-label">Nota (opcional)</label>
+                            <input
+                              className="form-control"
+                              value={updateData.entry_note || ""}
+                              onChange={(e) =>
+                                setUpdateData({ ...updateData, entry_note: e.target.value })
+                              }
+                              placeholder="Ej. pedí 100 y llegaron hoy"
+                            />
+                          </div>
+                        </>
+                      )}
+                    </>
+                  )}
 
                   {askStockZone && (
                     <div className="mb-3">

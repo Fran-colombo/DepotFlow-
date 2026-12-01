@@ -21,6 +21,9 @@ class ItemCreateDTO(ItemBaseDTO):
     codes: Optional[List[str]] = None
     code_prefix: Optional[str] = None
     aliases: Optional[str] = None
+    stock_entry: Optional[str] = "ingreso"
+    entry_note: Optional[str] = None
+    entry_person: Optional[str] = None
 
 class PieceNameDTO(BaseModel):
     code: Optional[str] = None
@@ -49,6 +52,9 @@ class ItemUpdateDTO(BaseModel):
     renames: Optional[List[UnitRenameDTO]] = None
     contents: Optional[List[UnitContentDTO]] = None
     zone_id: Optional[int] = None
+    stock_entry: Optional[str] = "ingreso"
+    entry_note: Optional[str] = None
+    entry_person: Optional[str] = None
 
 class MoveItemDTO(BaseModel):
     item_id: int

@@ -21,6 +21,16 @@ const Historial = () => {
   const [photo, setPhoto] = useState(null);
   const [productQuery, setProductQuery] = useState("");
   const [productsOpen, setProductsOpen] = useState(false);
+  const monthStart = () => {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`;
+  };
+  const todayKey = () => {
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  };
   const [filters, setFilters] = useState({
     itemName: "",
     userName: "",
@@ -28,11 +38,11 @@ const Historial = () => {
     category: "",
     shed: "",
     action: "",
-    month: new Date().getMonth() + 1,
-    year: new Date().getFullYear(),
-    day: "",
+    dateFrom: monthStart(),
+    dateTo: todayKey(),
     itemIds: [],
-    showAll: false
+    showAll: false,
+    includeHidden: false,
   });
 
 
@@ -170,9 +180,8 @@ useEffect(() => {
 
   const handleFilterChange = (e) => {
     const { name, value } = e.target;
-    const next = name === "day" ? value.replace(/\D/g, "").slice(0, 2) : value;
-    setFilters(prev => ({ ...prev, [name]: next }));
-    setPagination(prev => ({ ...prev, page: 1 })); 
+    setFilters(prev => ({ ...prev, [name]: value }));
+    setPagination(prev => ({ ...prev, page: 1 }));
   };
 
   const toggleProduct = (itemId) => {
@@ -196,11 +205,11 @@ useEffect(() => {
       category: "",
       shed: "",
       action: "",
-      month: new Date().getMonth() + 1,
-      year: new Date().getFullYear(),
-      day: "",
+      dateFrom: monthStart(),
+      dateTo: todayKey(),
       itemIds: [],
-      showAll: false
+      showAll: false,
+      includeHidden: false,
     });
     setPagination(prev => ({ ...prev, page: 1 }));
   };
@@ -270,21 +279,6 @@ useEffect(() => {
     }
     bundles.push({ kind: "solo", rows: [registro] });
   });
-
-  const months = [
-    { value: 1, label: 'Enero' },
-    { value: 2, label: 'Febrero' },
-    { value: 3, label: 'Marzo' },
-    { value: 4, label: 'Abril' },
-    { value: 5, label: 'Mayo' },
-    { value: 6, label: 'Junio' },
-    { value: 7, label: 'Julio' },
-    { value: 8, label: 'Agosto' },
-    { value: 9, label: 'Septiembre' },
-    { value: 10, label: 'Octubre' },
-    { value: 11, label: 'Noviembre' },
-    { value: 12, label: 'Diciembre' }
-  ];
 
   return (
     <Dashboard title="Historial de retiros/devoluciones">
@@ -445,46 +439,25 @@ useEffect(() => {
             </div>
 
             <div className="col-md-3">
-              <label className="form-label">Mes</label>
-              <select
-                name="month"
-                value={filters.month}
-                onChange={handleFilterChange}
-                className="form-select"
-                disabled={filters.showAll}
-              >
-                {months.map(month => (
-                  <option key={month.value} value={month.value}>
-                    {month.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="col-md-2">
-              <label className="form-label">Día</label>
+              <label className="form-label">Desde</label>
               <input
-                type="text"
-                inputMode="numeric"
-                name="day"
-                value={filters.day}
+                type="date"
+                name="dateFrom"
+                value={filters.dateFrom}
                 onChange={handleFilterChange}
                 className="form-control"
-                placeholder="Todo el mes"
                 disabled={filters.showAll}
               />
             </div>
 
             <div className="col-md-3">
-              <label className="form-label">Año</label>
+              <label className="form-label">Hasta</label>
               <input
-                type="number"
-                name="year"
-                value={filters.year}
+                type="date"
+                name="dateTo"
+                value={filters.dateTo}
                 onChange={handleFilterChange}
                 className="form-control"
-                min="2025"
-                max="2100"
                 disabled={filters.showAll}
               />
             </div>
@@ -506,6 +479,28 @@ useEffect(() => {
                 />
                 <label className="form-check-label" htmlFor="showAllCheckbox">
                   Mostrar todo el historial
+                </label>
+              </div>
+            </div>
+
+            <div className="col-md-3 d-flex align-items-end">
+              <div className="form-check">
+                <input
+                  className="form-check-input"
+                  type="checkbox"
+                  id="includeHiddenCheckbox"
+                  checked={filters.includeHidden || filters.showAll}
+                  disabled={filters.showAll}
+                  onChange={(e) => {
+                    setFilters({
+                      ...filters,
+                      includeHidden: e.target.checked
+                    });
+                    setPagination(prev => ({ ...prev, page: 1 }));
+                  }}
+                />
+                <label className="form-check-label" htmlFor="includeHiddenCheckbox">
+                  Incluir ajustes
                 </label>
               </div>
             </div>

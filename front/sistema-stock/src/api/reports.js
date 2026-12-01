@@ -31,3 +31,32 @@ export function deleteReport(reportId) {
 export function sendReportNow(reportId) {
   return apiFetch(`/admin/reports/${reportId}/send`, { method: "POST" });
 }
+
+export function getConsumoReport({ itemId, dateFrom, dateTo } = {}) {
+  return apiFetch("/admin/reports/analisis/consumo", {
+    params: {
+      item_id: itemId,
+      date_from: dateFrom || undefined,
+      date_to: dateTo || undefined,
+    },
+  });
+}
+
+export function getMovimientosReport({ dateFrom, dateTo } = {}) {
+  return apiFetch("/admin/reports/analisis/movimientos", {
+    params: {
+      date_from: dateFrom || undefined,
+      date_to: dateTo || undefined,
+    },
+  });
+}
+
+export function getStockBajoReport(threshold = 0) {
+  return apiFetch("/admin/reports/analisis/stock-bajo", {
+    params: { threshold },
+  });
+}
+
+export function getPendientesReport() {
+  return apiFetch("/admin/reports/analisis/pendientes");
+}
