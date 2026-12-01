@@ -796,6 +796,7 @@ export const MANUAL_SECTIONS = [
         body: [
           { type: "p", text: "En **Reportes** (solo administradores) la pestaña **Análisis** concentra miradas útiles. La de **Alertas por mail** sigue siendo para programar envíos de pendientes, rotos o sin stock." },
           { type: "list", items: [
+            "**Inventario completo**: una fila por **subcategoría** (más autos y carros), con **descripción** y la **cantidad total** (depósito + obra), **sin lo marcado como roto**. Se puede filtrar y **exportar a Excel**.",
             "**Consumo y restock**: buscá una **subcategoría** o una **pieza** (código). Ves **en depósito**, **en total** y **en obra** (por obra si hay), ingresos, salidas y la estimación de cuándo pedir.",
             "**Movimientos del período**: totales por acción y, debajo, el **detalle** (fecha, producto/pieza, cantidad, lugar, responsable, nota).",
             "**Stock bajo / sin stock**: lista de **subcategorías** y otra de **piezas**. Si el depósito está en 0 pero hay pendientes en obras, dice **Sin stock en depósito** y muestra dónde está; si no hay nada afuera, **Sin stock**.",

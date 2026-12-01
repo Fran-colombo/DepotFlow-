@@ -174,6 +174,7 @@ export async function createItem(data) {
       inner_quantity: Boolean(data.inner_quantity),
       codes: data.codes && data.codes.length ? data.codes : undefined,
       ...(data.code_prefix ? { code_prefix: data.code_prefix } : {}),
+      ...(data.aliases ? { aliases: data.aliases } : {}),
       ...(data.stock_entry ? { stock_entry: data.stock_entry } : {}),
       ...(data.entry_note ? { entry_note: data.entry_note } : {}),
       ...(data.entry_person ? { entry_person: data.entry_person } : {}),

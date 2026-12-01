@@ -426,7 +426,6 @@ def getItemById(item_id: int, db: item_dependency):
     return item.name
 
 
-@app.post("/")
 def _stock_entry_mode(value: Optional[str]) -> str:
     mode = (value or "ingreso").strip().lower()
     return "ajuste" if mode == "ajuste" else "ingreso"
@@ -455,6 +454,7 @@ def _record_stock_entry(db, item, quantity: int, current_user: dict, stock_entry
     )
 
 
+@app.post("/")
 def createItem(
     item: itemDTO.ItemCreateDTO,
     db: item_dependency,

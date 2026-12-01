@@ -3,7 +3,9 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   createReport,
   deleteReport,
+  downloadInventarioExcel,
   getConsumoReport,
+  getInventarioReport,
   getMovimientosReport,
   getPendientesReport,
   getReports,
@@ -29,10 +31,18 @@ const KIND_LABELS = {
 };
 
 const ANALYSIS_OPTIONS = [
+  ["inventario", "Inventario completo"],
   ["consumo", "Consumo y restock"],
   ["movimientos", "Movimientos del período"],
   ["stock", "Stock bajo / sin stock"],
   ["pendientes", "Pendientes por obra"],
+];
+
+const INVENTARIO_FAMILIES = [
+  ["", "Todo"],
+  ["herramienta", "Máquinas y herramientas"],
+  ["auto", "Autos"],
+  ["carro", "Carros"],
 ];
 
 const emptyForm = {
@@ -98,6 +108,10 @@ const ReportesPage = () => {
   const [movimientos, setMovimientos] = useState(null);
   const [stockBajo, setStockBajo] = useState(null);
   const [pendientes, setPendientes] = useState(null);
+  const [inventario, setInventario] = useState(null);
+  const [inventarioFilter, setInventarioFilter] = useState("");
+  const [inventarioFamily, setInventarioFamily] = useState("");
+  const [exportingInventario, setExportingInventario] = useState(false);
   const [selectedObra, setSelectedObra] = useState("");
 
   const setTab = (next) => {
@@ -195,6 +209,9 @@ const ReportesPage = () => {
         } else if (analysis === "pendientes") {
           const data = await getPendientesReport(selectedObra || undefined);
           if (!cancelled) setPendientes(data);
+        } else if (analysis === "inventario") {
+          const data = await getInventarioReport();
+          if (!cancelled) setInventario(data);
         }
       } catch (err) {
         if (!cancelled) setAnalysisError(err.message || "No se pudo cargar el análisis");
@@ -316,6 +333,29 @@ const ReportesPage = () => {
 
   const allSelected = form.item_ids.length === 0;
 
+  const inventarioRows = useMemo(() => {
+    const rows = inventario?.data || [];
+    const family = inventarioFamily;
+    const needle = inventarioFilter.trim().toLowerCase();
+    return rows.filter((row) => {
+      if (family && row.family !== family) return false;
+      if (!needle) return true;
+      const blob = `${row.name || ""} ${row.description || ""} ${row.code || ""} ${row.category || ""} ${row.place || ""} ${row.detail || ""}`.toLowerCase();
+      return blob.includes(needle);
+    });
+  }, [inventario, inventarioFamily, inventarioFilter]);
+
+  const exportInventario = async () => {
+    setExportingInventario(true);
+    try {
+      await downloadInventarioExcel();
+    } catch (err) {
+      setFeedback({ type: "error", message: err.message || "No se pudo exportar" });
+    } finally {
+      setExportingInventario(false);
+    }
+  };
+
   return (
     <Dashboard title="Reportes">
       <ul className="nav nav-tabs mb-3">
@@ -334,7 +374,7 @@ const ReportesPage = () => {
       {tab === "analisis" && (
         <>
           <p className="text-secondary">
-            Miradas rápidas de consumo, ingresos, stock bajo y pendientes. La estimación de restock parte del último ingreso (o de la primera salida) y compara ese stock con el de hoy; no usa el ancho del filtro.
+            Miradas rápidas de inventario, consumo, ingresos, stock bajo y pendientes. El inventario lista cada subcategoría con su descripción y la cantidad total, más autos y carros, sin lo marcado como roto.
           </p>
           <div className="d-flex flex-wrap gap-2 mb-3">
             {ANALYSIS_OPTIONS.map(([key, label]) => (
@@ -420,6 +460,102 @@ const ReportesPage = () => {
           {analysisError && <div className="alert alert-danger">{analysisError}</div>}
           {analysisLoading ? (
             <div className="text-secondary">Cargando análisis…</div>
+          ) : analysis === "inventario" && inventario ? (
+            <div className="vstack gap-3">
+              <div className="card">
+                <div className="card-body">
+                  <div className="d-flex flex-wrap justify-content-between gap-2 mb-3">
+                    <div className="text-secondary small">
+                      Subcategorías con su descripción y la cantidad total (depósito + obra), sin lo marcado como roto.
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-primary"
+                      disabled={exportingInventario}
+                      onClick={exportInventario}
+                    >
+                      {exportingInventario ? "Exportando…" : "Exportar Excel"}
+                    </button>
+                  </div>
+                  <div className="row g-2 mb-3">
+                    <div className="col-md-3">
+                      <div className="border rounded p-2">
+                        <div className="small text-secondary">Máquinas y herramientas</div>
+                        <div className="fs-5 fw-semibold">{inventario.totals?.herramientas ?? 0}</div>
+                      </div>
+                    </div>
+                    <div className="col-md-3">
+                      <div className="border rounded p-2">
+                        <div className="small text-secondary">Autos</div>
+                        <div className="fs-5 fw-semibold">{inventario.totals?.autos ?? 0}</div>
+                      </div>
+                    </div>
+                    <div className="col-md-3">
+                      <div className="border rounded p-2">
+                        <div className="small text-secondary">Carros</div>
+                        <div className="fs-5 fw-semibold">{inventario.totals?.carros ?? 0}</div>
+                      </div>
+                    </div>
+                    <div className="col-md-3">
+                      <div className="border rounded p-2">
+                        <div className="small text-secondary">Cantidad total</div>
+                        <div className="fs-5 fw-semibold">{inventario.totals?.cantidad ?? 0}</div>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="d-flex flex-wrap gap-2 mb-3">
+                    {INVENTARIO_FAMILIES.map(([key, label]) => (
+                      <button
+                        key={key || "all"}
+                        type="button"
+                        className={`btn btn-sm ${inventarioFamily === key ? "btn-primary" : "btn-outline-primary"}`}
+                        onClick={() => setInventarioFamily(key)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    className="form-control mb-3"
+                    placeholder="Buscar por nombre, descripción, patente, categoría o lugar…"
+                    value={inventarioFilter}
+                    onChange={(e) => setInventarioFilter(e.target.value)}
+                  />
+                  {inventarioRows.length === 0 ? (
+                    <div className="app-muted">No hay nada con ese filtro.</div>
+                  ) : (
+                    <div className="table-responsive" style={{ maxHeight: 520, overflowY: "auto" }}>
+                      <table className="table table-sm mb-0">
+                        <thead>
+                          <tr>
+                            <th>Tipo</th>
+                            <th>Categoría</th>
+                            <th>Subcategoría</th>
+                            <th>Descripción</th>
+                            <th>Prefijo / patente</th>
+                            <th>Cant. total</th>
+                            <th>Dónde está</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {inventarioRows.map((row, index) => (
+                            <tr key={`${row.family}-${row.item_id || row.transport_id || row.code || index}`}>
+                              <td>{row.family_label}</td>
+                              <td>{row.category || "—"}</td>
+                              <td>{row.name}</td>
+                              <td>{row.description || "—"}</td>
+                              <td>{row.code || "—"}</td>
+                              <td>{row.quantity}</td>
+                              <td>{row.place || "—"}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
           ) : analysis === "consumo" && !itemId ? (
             <div className="app-muted">Elegí un producto para ver ingresos, salidas y la estimación de restock.</div>
           ) : analysis === "consumo" && consumo ? (

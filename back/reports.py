@@ -1,11 +1,16 @@
 from collections import defaultdict
 from datetime import date, datetime, timedelta
+from io import BytesIO
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 import models
 from auth import get_current_user, require_admin
@@ -21,7 +26,14 @@ from notifications import (
     seed_default_report,
     send_report,
 )
-from unit_service import pending_places_by_unit
+from unit_service import (
+    STATUS_CONSUMIDA,
+    STATUS_EN_STOCK,
+    STATUS_FUERA_DE_SERVICIO,
+    STATUS_PREPARADA,
+    STATUS_TIRADA,
+    pending_places_by_unit,
+)
 
 router = APIRouter(prefix="/admin", tags=["reports"])
 db_dependency = Annotated[Session, Depends(get_db)]
@@ -682,3 +694,251 @@ def report_pendientes_resumen(
         "selected_obra": selected or None,
         "data": details,
     }
+
+
+def _inventario_unit_place(unit, item, places) -> str:
+    if unit.status == STATUS_FUERA_DE_SERVICIO:
+        return "Fuera de servicio"
+    if unit.status == STATUS_PREPARADA:
+        return "Preparado para retirar"
+    if unit.status == STATUS_EN_STOCK:
+        zone = item.zone.name if item and item.zone else None
+        shed = item.shed.name if item and item.shed else None
+        if shed and zone:
+            return f"{shed} · {zone}"
+        return zone or shed or "En depósito"
+    names = [row["place"] for row in (places or []) if row.get("place")]
+    return " · ".join(names) if names else "En obra"
+
+
+def _inventario_item_place(item, obras) -> str:
+    names = [row["place"] for row in (obras or []) if row.get("place")]
+    depot = int(item.actualAmount or 0)
+    zone = item.zone.name if item and item.zone else None
+    shed = item.shed.name if item and item.shed else None
+    depot_label = " · ".join([part for part in (shed, zone) if part]) or "En depósito"
+    if depot > 0 and names:
+        return f"{depot_label} · " + " · ".join(names)
+    if depot > 0:
+        return depot_label
+    if names:
+        return " · ".join(names)
+    return "Sin stock"
+
+
+def _inventario_payload(db: Session) -> dict:
+    items = (
+        db.query(models.Item)
+        .options(joinedload(models.Item.zone), joinedload(models.Item.shed))
+        .filter(models.Item.status == 1)
+        .order_by(models.Item.category.asc(), models.Item.name.asc())
+        .all()
+    )
+    qty_items = [item for item in items if not item.track_units]
+    qty_ids = [item.id for item in qty_items]
+    pending_by_item = pending_amounts(db, qty_ids)
+    obras_by_item = _pending_places_by_item(db, qty_ids)
+
+    coded_ids = [item.id for item in items if item.track_units]
+    units_by_item = defaultdict(list)
+    units = []
+    if coded_ids:
+        units = (
+            db.query(models.ItemUnit)
+            .filter(
+                models.ItemUnit.item_id.in_(coded_ids),
+                models.ItemUnit.status.notin_([STATUS_TIRADA, STATUS_CONSUMIDA]),
+                models.ItemUnit.is_broken.is_(False),
+            )
+            .order_by(models.ItemUnit.code.asc())
+            .all()
+        )
+    for unit in units:
+        units_by_item[unit.item_id].append(unit)
+    places_by_unit = pending_places_by_unit(db, [unit.id for unit in units])
+
+    tools = []
+    for item in items:
+        if item.track_units:
+            quantity = 0
+            depot = 0
+            pending = 0
+            places = []
+            for unit in units_by_item.get(item.id) or []:
+                out = sum(int(row.get("quantity") or 0) for row in (places_by_unit.get(unit.id) or []))
+                if item.inner_quantity:
+                    qty = int(unit.quantity or 0) + out
+                    if qty <= 0:
+                        continue
+                else:
+                    qty = 1
+                quantity += qty
+                if unit.status == STATUS_EN_STOCK:
+                    depot += qty
+                else:
+                    pending += qty
+                places.append(_inventario_unit_place(unit, item, places_by_unit.get(unit.id) or []))
+            if quantity <= 0:
+                continue
+            place = " · ".join(dict.fromkeys(part for part in places if part))
+        else:
+            depot = int(item.actualAmount or 0)
+            pending = int(pending_by_item.get(item.id, 0))
+            quantity = max(int(item.totalAmount or 0), depot + pending)
+            if quantity <= 0:
+                continue
+            place = _inventario_item_place(item, obras_by_item.get(item.id) or [])
+        tools.append({
+            "family": "herramienta",
+            "family_label": "Máquina / herramienta",
+            "category": item.category or "",
+            "name": item.name or "Sin nombre",
+            "description": (item.description or "").strip(),
+            "code": item.code_prefix or "",
+            "quantity": quantity,
+            "depot": depot,
+            "pending": pending,
+            "place": place,
+            "detail": "",
+            "item_id": item.id,
+        })
+    tools.sort(key=lambda row: (
+        (row.get("category") or "").lower(),
+        (row.get("name") or "").lower(),
+    ))
+
+    transports = db.query(models.Transport).order_by(models.Transport.kind.asc(), models.Transport.name.asc()).all()
+    names = {row.id: row.name for row in transports}
+    open_rows = (
+        db.query(models.TransportUse)
+        .filter(models.TransportUse.returned_at.is_(None))
+        .all()
+    )
+    open_by_id = {}
+    for use in open_rows:
+        open_by_id[use.transport_id] = use
+        if use.cart_id:
+            open_by_id[use.cart_id] = use
+        if use.with_transport_id:
+            open_by_id.setdefault(use.with_transport_id, use)
+
+    fleet = []
+    for row in transports:
+        if row.is_broken:
+            continue
+        use = open_by_id.get(row.id)
+        if row.in_repair:
+            place = "En taller"
+            detail = ""
+        elif use:
+            if use.transport_id == row.id and row.kind == "auto":
+                place = "En uso"
+                detail = use.person or ""
+                extra = names.get(use.cart_id) or use.obra or ""
+                if extra:
+                    detail = f"{detail} · {extra}".strip(" ·")
+            elif use.cart_id == row.id or use.with_transport_id == row.id:
+                place = f"Con {names.get(use.transport_id) or 'un auto'}"
+                detail = use.person or ""
+            elif (use.obra or "").strip():
+                place = f"En la obra · {use.obra.strip()}"
+                detail = use.person or ""
+            else:
+                place = "Prestado"
+                detail = (use.external_vehicle or use.person or "").strip()
+        else:
+            place = "En depósito"
+            detail = ""
+        family = "auto" if row.kind == "auto" else "carro"
+        fleet.append({
+            "family": family,
+            "family_label": "Auto" if family == "auto" else "Carro",
+            "category": "Autos" if family == "auto" else "Carros",
+            "name": row.name or "",
+            "description": detail,
+            "code": row.plate or "",
+            "quantity": 1,
+            "depot": 0 if use or row.in_repair else 1,
+            "pending": 1 if use or row.in_repair else 0,
+            "place": place,
+            "detail": detail,
+            "transport_id": row.id,
+        })
+
+    rows = tools + fleet
+    autos = [row for row in fleet if row["family"] == "auto"]
+    carros = [row for row in fleet if row["family"] == "carro"]
+    return {
+        "excluded": "rotos",
+        "totals": {
+            "herramientas": len(tools),
+            "autos": len(autos),
+            "carros": len(carros),
+            "todo": len(rows),
+            "cantidad": sum(int(row.get("quantity") or 0) for row in rows),
+        },
+        "data": rows,
+        "herramientas": tools,
+        "autos": autos,
+        "carros": carros,
+    }
+
+
+def _inventario_excel(payload: dict) -> BytesIO:
+    wb = Workbook()
+    sheet = wb.active
+    sheet.title = "Inventario"
+    headers = ["Tipo", "Categoría", "Subcategoría", "Descripción", "Prefijo / patente", "Cantidad total", "Dónde está"]
+    header_fill = PatternFill("solid", fgColor="228BE6")
+    header_font = Font(bold=True, color="FFFFFF")
+    for col, header in enumerate(headers, start=1):
+        cell = sheet.cell(1, col, header)
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal="center")
+    for index, row in enumerate(payload.get("data") or [], start=2):
+        values = [
+            row.get("family_label") or "",
+            row.get("category") or "",
+            row.get("name") or "",
+            row.get("description") or "",
+            row.get("code") or "",
+            int(row.get("quantity") or 0),
+            row.get("place") or "",
+        ]
+        for col, value in enumerate(values, start=1):
+            sheet.cell(index, col, value)
+    widths = [24, 28, 40, 48, 22, 16, 36]
+    for col, width in enumerate(widths, start=1):
+        sheet.column_dimensions[get_column_letter(col)].width = width
+    sheet.auto_filter.ref = f"A1:G{max(len(payload.get('data') or []) + 1, 1)}"
+    sheet.freeze_panes = "A2"
+    buffer = BytesIO()
+    wb.save(buffer)
+    buffer.seek(0)
+    return buffer
+
+
+@router.get("/reports/analisis/inventario")
+def report_inventario(
+    db: db_dependency,
+    current_user: Annotated[dict, Depends(get_current_user)],
+):
+    require_admin(current_user)
+    return _inventario_payload(db)
+
+
+@router.get("/reports/analisis/inventario/excel")
+def report_inventario_excel(
+    db: db_dependency,
+    current_user: Annotated[dict, Depends(get_current_user)],
+):
+    require_admin(current_user)
+    payload = _inventario_payload(db)
+    buffer = _inventario_excel(payload)
+    filename = f"inventario_{datetime.now().strftime('%Y%m%d')}.xlsx"
+    return StreamingResponse(
+        buffer,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
