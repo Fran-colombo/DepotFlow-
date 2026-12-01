@@ -1,5 +1,7 @@
 services:
-  backend:
+  # Nombres depotflow-* para NO pisar el DNS "frontend"/"backend" del portfolio
+  # en portfolio_default (si no, directorioconkreto cae en el inventario).
+  depotflow-backend:
     build:
       context: ./back
     container_name: depotflow-backend
@@ -33,7 +35,7 @@ services:
       - app-network
       - portfolio_default
 
-  frontend:
+  depotflow-frontend:
     build:
       context: ./front/sistema-stock
       args:
@@ -42,7 +44,7 @@ services:
     ports:
       - "8084:80"
     depends_on:
-      - backend
+      - depotflow-backend
     restart: unless-stopped
     networks:
       - app-network
@@ -51,7 +53,7 @@ services:
 networks:
   app-network:
     driver: bridge
-  # Red de Caddy (portfolio). Sin esto, cada `up --build` pierde el
-  # `docker network connect` manual y el sitio queda en 502.
+  # Red de Caddy (portfolio). Alias DNS = nombre del servicio (depotflow-*),
+  # nunca "frontend"/"backend", para no romper directorioconkreto.
   portfolio_default:
     external: true

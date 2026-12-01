@@ -129,21 +129,23 @@ No actives redirect HTTP→HTTPS si el 443 público no llega limpio a la VM.
 
 ```caddy
 http://conkreto-gestiondeposito.duckdns.org {
-	reverse_proxy frontend:80
+	reverse_proxy depotflow-frontend:80
 }
 
 conkreto-gestiondeposito.duckdns.org {
-	reverse_proxy frontend:80
+	reverse_proxy depotflow-frontend:80
 }
 ```
 
-Este proyecto manda todo al contenedor `frontend`; el nginx del front ya reenvía `/api/` al `backend:8000`. **No hace falta** armar `handle /api*` como en quincenas.
+Este proyecto manda todo a `depotflow-frontend`; el nginx reenvía `/api/` a `depotflow-backend:8000`. **No hace falta** armar `handle /api*` como en quincenas.
+
+`directorioconkreto` / portfolio deben seguir con `reverse_proxy frontend:80` (compose del portfolio). No los apuntes al inventario.
 
 ### Red Docker (si Caddy está en otro compose)
 
-Caddy tiene que alcanzar el contenedor `frontend`. Opciones típicas:
+Caddy tiene que alcanzar `depotflow-frontend`. Opciones típicas:
 
-- Poner Caddy y esta app en la **misma red** Docker, o
+- Misma red Docker (`portfolio_default`) con nombres `depotflow-*` (no `frontend`/`backend`), o
 - Usar `reverse_proxy host.docker.internal:8084` / IP de la VM + puerto publicado `8084:80`.
 
 Si el front se publica en el host como `8084:80` (ver `Docker-compose.yml`), desde un Caddy en otra red podés usar:
@@ -167,7 +169,7 @@ docker compose -f Docker-compose.yml up -d --build
 docker compose -f Docker-compose.yml ps
 curl -sI http://localhost:8084/
 curl -sI http://localhost:8084/api/
-docker compose -f Docker-compose.yml logs -f backend frontend
+docker compose -f Docker-compose.yml logs -f depotflow-backend depotflow-frontend
 ```
 
 En los logs de **Caddy del VPS** buscá que el certificado de `conkreto-gestiondeposito.duckdns.org` se obtenga sin error.
@@ -179,7 +181,9 @@ Containers de esta app que tienen que estar up:
 
 Los nombres van con prefijo `depotflow-` para no chocar con otras apps del mismo VPS. **n8n no va en este compose** (si hace falta después, se suma aparte).
 
-En Caddy: `reverse_proxy depotflow-frontend:80`. El `Docker-compose.yml` ya une `depotflow-frontend` / `depotflow-backend` a la red externa `portfolio_default` (la de Caddy). **No hace falta** `docker network connect` a mano: si no está en el compose, cada `up --build` recrea el contenedor y Caddy vuelve a dar 502.
+En Caddy: `reverse_proxy depotflow-frontend:80`. El compose usa servicios `depotflow-frontend` / `depotflow-backend` (no `frontend`/`backend`) unidos a `portfolio_default`. Si se llaman `frontend`, **pisan el DNS del portfolio** y `directorioconkreto` termina en el inventario. **No hace falta** `docker network connect` a mano.
+
+En el Caddyfile del portfolio, `directorioconkreto` tiene que seguir apuntando a **`frontend:80`** (portfolio), y el depósito a **`depotflow-frontend:80`**.
 
 ---
 
