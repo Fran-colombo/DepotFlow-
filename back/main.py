@@ -296,6 +296,13 @@ def read_items(
             for category in db.query(models.Category).filter(models.Category.is_consumable == True).all()
         }
         unit_by_category = category_units_by_name(db)
+        from unit_service import sync_inner_depot
+        healed = False
+        for item in items:
+            if item.inner_quantity and sync_inner_depot(db, item):
+                healed = True
+        if healed:
+            db.commit()
         pending_by_item = pending_amounts(db, [item.id for item in items])
         reserved_by_item = reserved_item_quantities(db, [item.id for item in items])
         places_map = places_by_item_ids(db, items)
@@ -806,6 +813,12 @@ def get_item_details(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Item con ID {item_id} no encontrado"
             )
+
+        if item.inner_quantity:
+            from unit_service import sync_inner_depot
+            if sync_inner_depot(db, item):
+                db.commit()
+                db.refresh(item)
 
         is_deleted = item.status == 0
 

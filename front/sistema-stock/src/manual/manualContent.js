@@ -781,7 +781,7 @@ export const MANUAL_SECTIONS = [
             "**Incluir ajustes** muestra las correcciones de stock que normalmente quedan ocultas.",
             "**Usuario** es quien lo cargó en el sistema. **Responsable** es quien lo retiró, devolvió o movió.",
             "**Acción**: Retiro, Devolución, Traslado, Carga (ingreso) o Tirado.",
-            "**Estado**: Pendiente, Devuelto, Trasladado, Ingresado, Ajuste de stock o Tirado.",
+            "**Estado**: Pendiente, Devuelto, Usado, Trasladado, Ingresado, Ajuste de stock o Tirado. Los insumos que no vuelven quedan **Usado**, no Devuelto.",
             "**Limpiar filtros** vuelve al rango del mes actual.",
           ] },
           { type: "tip", text: "Para saber qué falta devolver, mirá **Pendientes**: es la lista exacta de lo que está afuera." },

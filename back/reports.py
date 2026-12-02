@@ -225,6 +225,8 @@ def _consumption_amount(history: models.History) -> int:
     if action == models.ActionEnum.no_volvio:
         return max(0, int(history.amountRetired or history.amountNotReturned or 0))
     if action == models.ActionEnum.retiro:
+        if history.turnback and history.amountNotReturned is None:
+            return max(0, int(history.amountRetired or 0))
         pending = max(0, int(history.amountNotReturned or 0))
         if history.turnback and pending == 0:
             return 0

@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Optional
 
 from sqlalchemy import func
@@ -81,6 +82,66 @@ def reserved_unit_quantities(db: Session, unit_ids, exclude_trip_id: Optional[in
     for unit_id, total in query.group_by(models.PreparedTripLine.unit_id).all():
         grouped[unit_id] = int(total or 0)
     return grouped
+
+
+def consume_prepared_quantity(
+    db: Session,
+    *,
+    item_id: int,
+    amount: int,
+    unit_id: Optional[int] = None,
+    exclude_trip_id: Optional[int] = None,
+) -> int:
+    """Baja líneas de preparados listos después de un retiro real, para que no queden reservadas."""
+    left = int(amount or 0)
+    if left <= 0 or not item_id:
+        return 0
+    query = (
+        db.query(models.PreparedTripLine)
+        .join(models.PreparedTrip, models.PreparedTrip.id == models.PreparedTripLine.trip_id)
+        .filter(
+            models.PreparedTrip.status == "ready",
+            models.PreparedTripLine.item_id == item_id,
+        )
+        .order_by(models.PreparedTrip.created_at.asc(), models.PreparedTripLine.id.asc())
+    )
+    if unit_id:
+        query = query.filter(models.PreparedTripLine.unit_id == unit_id)
+    else:
+        query = query.filter(models.PreparedTripLine.unit_id.is_(None))
+    if exclude_trip_id:
+        query = query.filter(models.PreparedTrip.id != exclude_trip_id)
+    taken = 0
+    touched = set()
+    for line in query.all():
+        if left <= 0:
+            break
+        have = int(line.quantity or 0)
+        if have <= 0:
+            db.delete(line)
+            touched.add(line.trip_id)
+            continue
+        take = min(have, left)
+        line.quantity = have - take
+        left -= take
+        taken += take
+        touched.add(line.trip_id)
+        if line.quantity <= 0:
+            db.delete(line)
+    db.flush()
+    for trip_id in touched:
+        trip = db.query(models.PreparedTrip).filter(models.PreparedTrip.id == trip_id).first()
+        if not trip or trip.status != "ready":
+            continue
+        leftover = (
+            db.query(func.count(models.PreparedTripLine.id))
+            .filter(models.PreparedTripLine.trip_id == trip.id)
+            .scalar()
+        )
+        if int(leftover or 0) <= 0:
+            trip.status = "taken"
+            trip.taken_at = trip.taken_at or datetime.utcnow()
+    return taken
 
 
 def available_inner_quantity(

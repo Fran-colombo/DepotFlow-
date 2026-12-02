@@ -899,6 +899,32 @@ def _retirar_item(dto: retiroDTO.RetiroDTO, db, user_id: int, user_name: str):
     else:
         item.actualAmount -= dto.amount
 
+    from stock_reservation import consume_prepared_quantity
+    if item.inner_quantity and units:
+        consume_prepared_quantity(
+            db,
+            item_id=item.id,
+            unit_id=units[0].id,
+            amount=int(dto.amount),
+            exclude_trip_id=dto.ignorePreparedTripId,
+        )
+    elif item.track_units and units:
+        for unit in units:
+            consume_prepared_quantity(
+                db,
+                item_id=item.id,
+                unit_id=unit.id,
+                amount=1,
+                exclude_trip_id=dto.ignorePreparedTripId,
+            )
+    elif not item.track_units:
+        consume_prepared_quantity(
+            db,
+            item_id=item.id,
+            amount=int(dto.amount),
+            exclude_trip_id=dto.ignorePreparedTripId,
+        )
+
     history = _store_retiro_history(
         db, dto, user_id, user_name, quien_tomo, action, no_return, units, moment, viaje, unit_amounts,
     )

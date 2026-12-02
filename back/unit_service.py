@@ -516,9 +516,78 @@ def mark_inner_used_if_empty(db: Session, unit: models.ItemUnit):
     return unit
 
 
+def _inner_depot_total(db: Session, item: models.Item) -> int:
+    total = (
+        db.query(func.coalesce(func.sum(models.ItemUnit.quantity), 0))
+        .filter(
+            models.ItemUnit.item_id == item.id,
+            models.ItemUnit.status.notin_([STATUS_CONSUMIDA, STATUS_TIRADA]),
+        )
+        .scalar()
+    )
+    return int(total or 0)
+
+
+def sync_inner_depot(db: Session, item: models.Item) -> bool:
+    """Deja el depósito igual a lo que hay en los códigos y saca reservas ya retiradas."""
+    if not item.inner_quantity:
+        return False
+    from stock_reservation import consume_prepared_quantity, reserved_unit_quantity
+
+    leftover = _inner_depot_total(db, item)
+    actual = int(item.actualAmount or 0)
+    gap = max(0, leftover - actual)
+    changed = False
+    units = (
+        db.query(models.ItemUnit)
+        .filter(
+            models.ItemUnit.item_id == item.id,
+            models.ItemUnit.status.notin_([STATUS_CONSUMIDA, STATUS_TIRADA]),
+        )
+        .all()
+    )
+    for unit in units:
+        inside = int(unit.quantity or 0)
+        held = reserved_unit_quantity(db, unit.id)
+        extra = held - inside
+        if extra > 0:
+            consumed = consume_prepared_quantity(
+                db, item_id=item.id, unit_id=unit.id, amount=extra
+            )
+            if consumed:
+                changed = True
+    if gap > 0:
+        remaining = gap
+        for unit in units:
+            if remaining <= 0:
+                break
+            held = reserved_unit_quantity(db, unit.id)
+            if held <= 0:
+                continue
+            take = min(held, remaining)
+            consumed = consume_prepared_quantity(
+                db, item_id=item.id, unit_id=unit.id, amount=take
+            )
+            remaining -= consumed
+            if consumed:
+                changed = True
+        if remaining > 0:
+            consumed = consume_prepared_quantity(db, item_id=item.id, amount=remaining)
+            if consumed:
+                changed = True
+    leftover = _inner_depot_total(db, item)
+    if leftover != actual:
+        item.actualAmount = leftover
+        item.totalAmount = max(0, int(item.totalAmount or 0) + (leftover - actual))
+        changed = True
+    return changed
+
+
 def set_inner_contents(db: Session, item: models.Item, contents) -> None:
     if not item.inner_quantity:
         raise ItemServiceError("Esta subcategoría no guarda cantidad dentro del código")
+    from stock_reservation import consume_prepared_quantity
+
     for row in contents or []:
         unit = (
             db.query(models.ItemUnit)
@@ -531,14 +600,12 @@ def set_inner_contents(db: Session, item: models.Item, contents) -> None:
             raise ItemServiceError(f"El código {unit.code} ya está usado")
         if row.quantity < 0:
             raise ItemServiceError("La cantidad no puede ser negativa")
-        delta = int(row.quantity) - int(unit.quantity or 0)
-        new_actual = int(item.actualAmount or 0) + delta
-        new_total = int(item.totalAmount or 0) + delta
-        if new_actual < 0 or new_total < 0:
-            raise ItemServiceError("No hay suficiente stock para realizar esta operación")
-        unit.quantity = int(row.quantity)
-        item.actualAmount = new_actual
-        item.totalAmount = new_total
+        previous = int(unit.quantity or 0)
+        next_qty = int(row.quantity)
+        unit.quantity = next_qty
+        dropped = previous - next_qty
+        if dropped > 0:
+            consume_prepared_quantity(db, item_id=item.id, unit_id=unit.id, amount=dropped)
         outside = unit_out_quantity(db, unit)
         if unit.quantity == 0 and outside > 0:
             unit.status = STATUS_RETIRADA
@@ -547,6 +614,7 @@ def set_inner_contents(db: Session, item: models.Item, contents) -> None:
             unit.status = STATUS_EN_STOCK
             unit.consumed_at = None
         align_depot_zones(db, unit, item)
+    sync_inner_depot(db, item)
 
 
 def add_inner_boxes(db: Session, item: models.Item, pieces) -> list:

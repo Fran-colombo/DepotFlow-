@@ -172,6 +172,13 @@ useEffect(() => {
     if (registro.action === 'uso_galpon') {
       return { className: 'bg-secondary text-white', label: 'Usado' };
     }
+    if (
+      registro.action === 'retiro'
+      && registro.turnback
+      && (registro.amountNotReturned == null || !registro.turnbackDate)
+    ) {
+      return { className: 'bg-secondary text-white', label: 'Usado' };
+    }
     if (registro.turnback) {
       return { className: 'bg-success text-white', label: 'Devuelto' };
     }
