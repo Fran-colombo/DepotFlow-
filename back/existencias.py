@@ -313,11 +313,43 @@ def build_existencias_pdf(kind: str, place: str, rows) -> BytesIO:
             trimmed = trimmed[:-1]
         return (trimmed + "…") if trimmed else ""
 
+    def wrap_lines(text, font, size, max_width):
+        raw = " ".join(str(text or "").split())
+        if not raw:
+            return [""]
+        if max_width <= 0 or pdf.stringWidth(raw, font, size) <= max_width:
+            return [raw]
+        lines = []
+        current = ""
+        for word in raw.split(" "):
+            while word and pdf.stringWidth(word, font, size) > max_width:
+                cut = len(word)
+                while cut > 1 and pdf.stringWidth(word[:cut], font, size) > max_width:
+                    cut -= 1
+                if current:
+                    lines.append(current)
+                    current = ""
+                lines.append(word[:cut])
+                word = word[cut:]
+            if not word:
+                continue
+            trial = word if not current else f"{current} {word}"
+            if pdf.stringWidth(trial, font, size) <= max_width:
+                current = trial
+            else:
+                if current:
+                    lines.append(current)
+                current = word
+        if current:
+            lines.append(current)
+        return lines or [""]
+
     left = 1.6 * cm
     right = width - 1.6 * cm
     table_w = right - left
     head_h = 0.75 * cm
     row_h = 0.75 * cm
+    line_step = 0.38 * cm
     if kind == "obra":
         columns = [1.4 * cm, 3.4 * cm, table_w - 11.6 * cm, 2.2 * cm, 4.6 * cm]
         headers = ["", "Código", "Descripción", "Cantidad", "Quién lo tiene"]
@@ -348,13 +380,13 @@ def build_existencias_pdf(kind: str, place: str, rows) -> BytesIO:
         y -= 0.8 * cm
         return y
 
-    def draw_box(x, top):
+    def draw_box(x, top, height):
         box = 0.34 * cm
         pdf.setStrokeColorRGB(0.2, 0.2, 0.2)
         pdf.setLineWidth(0.6)
         pdf.rect(
             x + (columns[0] - box) / 2,
-            top - row_h + (row_h - box) / 2,
+            top - height + (height - box) / 2,
             box,
             box,
             fill=0,
@@ -382,33 +414,40 @@ def build_existencias_pdf(kind: str, place: str, rows) -> BytesIO:
 
     y = header_block()
     y = draw_header_row(y)
+    desc_width = columns[2] - 0.24 * cm
     for row in rows:
-        if y - row_h < 2.2 * cm:
+        desc_lines = wrap_lines(row["description"], "Helvetica", 9, desc_width)
+        this_h = max(row_h, 0.28 * cm + len(desc_lines) * line_step + 0.18 * cm)
+        if y - this_h < 2.2 * cm:
             pdf.showPage()
             y = header_block()
             y = draw_header_row(y)
         extra = row["people"] if kind == "obra" else row["zone"]
         values = [
-            row["code"],
-            row["description"],
-            str(row["quantity"]),
-            extra or "",
+            clip(row["code"], "Helvetica", 9, columns[1] - 0.24 * cm),
+            None,
+            clip(str(row["quantity"]), "Helvetica", 9, columns[3] - 0.24 * cm),
+            clip(extra or "", "Helvetica", 9, columns[4] - 0.24 * cm),
         ]
         pdf.setFillColorRGB(0, 0, 0)
         pdf.setFont("Helvetica", 9)
         x = left + columns[0]
         for col, value in enumerate(values, start=1):
-            pdf.drawString(
-                x + 0.12 * cm,
-                y - 0.48 * cm,
-                clip(value, "Helvetica", 9, columns[col] - 0.24 * cm),
-            )
+            if col == 2:
+                for line_index, line in enumerate(desc_lines):
+                    pdf.drawString(
+                        x + 0.12 * cm,
+                        y - 0.45 * cm - line_index * line_step,
+                        line,
+                    )
+            elif value:
+                pdf.drawString(x + 0.12 * cm, y - 0.48 * cm, value)
             x += columns[col]
-        draw_box(left, y)
+        draw_box(left, y, this_h)
         pdf.setStrokeColorRGB(0.75, 0.75, 0.75)
         pdf.setLineWidth(0.4)
-        pdf.rect(left, y - row_h, table_w, row_h, fill=0, stroke=1)
-        y -= row_h
+        pdf.rect(left, y - this_h, table_w, this_h, fill=0, stroke=1)
+        y -= this_h
     pdf.showPage()
     pdf.save()
     buffer.seek(0)

@@ -410,7 +410,7 @@ const Existencias = () => {
                         />
                       </td>
                       <td>{row.code || "—"}</td>
-                      <td>{row.description || "—"}</td>
+                      <td className="report-desc">{row.description || "—"}</td>
                       <td>{row.quantity}</td>
                       <td>{kind === "obra" ? (row.people || "—") : (row.zone || "—")}</td>
                     </tr>

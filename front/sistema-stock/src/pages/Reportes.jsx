@@ -529,7 +529,7 @@ const ReportesPage = () => {
                     <div className="app-muted">No hay nada con ese filtro.</div>
                   ) : (
                     <div className="table-responsive" style={{ maxHeight: 520, overflowY: "auto" }}>
-                      <table className="table table-sm mb-0">
+                      <table className="table table-sm mb-0 report-table">
                         <thead>
                           {inventarioDetalle ? (
                             <tr>
@@ -563,7 +563,7 @@ const ReportesPage = () => {
                                 <>
                                   <td>{row.subcategory || row.name}</td>
                                   <td>{row.name}</td>
-                                  <td>{row.description || "—"}</td>
+                                  <td className="report-desc">{row.description || "—"}</td>
                                   <td>{row.code || "—"}</td>
                                   <td>{row.quantity}</td>
                                   <td>{row.place || "—"}</td>
@@ -571,7 +571,7 @@ const ReportesPage = () => {
                               ) : (
                                 <>
                                   <td>{row.name}</td>
-                                  <td>{row.description || "—"}</td>
+                                  <td className="report-desc">{row.description || "—"}</td>
                                   <td>{row.code || "—"}</td>
                                   <td>{row.quantity}</td>
                                   <td>{row.place || "—"}</td>

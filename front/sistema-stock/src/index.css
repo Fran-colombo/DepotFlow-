@@ -130,6 +130,15 @@ body {
   vertical-align: middle;
 }
 
+.report-desc,
+.report-table td.report-desc {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  min-width: 12rem;
+  vertical-align: top;
+}
+
 .app-table tbody tr:hover {
   background-color: #f9fafb;
 }

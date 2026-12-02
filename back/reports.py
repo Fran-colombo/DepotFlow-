@@ -1027,14 +1027,26 @@ def _write_inventario_sheet(wb, title, headers, rows, values_of, widths):
     sheet.title = title
     header_fill = PatternFill("solid", fgColor="228BE6")
     header_font = Font(bold=True, color="FFFFFF")
+    wrap = Alignment(wrap_text=True, vertical="top")
+    desc_col = next((index for index, header in enumerate(headers, start=1) if header == "Descripción"), None)
     for col, header in enumerate(headers, start=1):
         cell = sheet.cell(1, col, header)
         cell.fill = header_fill
         cell.font = header_font
-        cell.alignment = Alignment(horizontal="center")
+        cell.alignment = Alignment(horizontal="center", wrap_text=True)
     for index, row in enumerate(rows, start=2):
-        for col, value in enumerate(values_of(row), start=1):
-            sheet.cell(index, col, value)
+        values = list(values_of(row))
+        for col, value in enumerate(values, start=1):
+            cell = sheet.cell(index, col, value)
+            if col == desc_col:
+                cell.alignment = wrap
+        if desc_col:
+            text = str(values[desc_col - 1] or "")
+            width = max(int(widths[desc_col - 1] or 40), 12)
+            approx = max(1, -(-len(text) // (width + 2)))
+            lines = approx + text.count("\n")
+            if lines > 1:
+                sheet.row_dimensions[index].height = min(90, 15 * lines)
     last = get_column_letter(len(headers))
     sheet.auto_filter.ref = f"A1:{last}{max(len(rows) + 1, 1)}"
     sheet.freeze_panes = "A2"
