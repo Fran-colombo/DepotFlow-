@@ -62,6 +62,31 @@ def find_item_by_name_and_zone(db: Session, name: str, zone_id: int):
     )
 
 
+def update_item_profile(db: Session, item: models.Item, *, name=None, description=None, aliases=None):
+    if name is not None:
+        cleaned = (name or "").strip()
+        if not cleaned:
+            raise ItemServiceError("El nombre no puede estar vacío")
+        clash = (
+            db.query(models.Item)
+            .filter(
+                func.lower(models.Item.name) == cleaned.lower(),
+                models.Item.zone_id == item.zone_id,
+                models.Item.id != item.id,
+                models.Item.status == 1,
+            )
+            .first()
+        )
+        if clash:
+            raise ItemServiceError("Un elemento con el mismo nombre ya existe en esa zona.")
+        item.name = cleaned
+    if description is not None:
+        item.description = (description or "").strip() or None
+    if aliases is not None:
+        item.aliases = (aliases or "").strip() or None
+    return item
+
+
 def create_item(
     db: Session,
     *,

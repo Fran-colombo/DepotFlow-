@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { addPiece, createItem, updateItem, updateItemAliases, updateItemCounting, getItems, getItemById, getItemUnits, suggestPrefix, retirarItem } from "../api/items";
+import { addPiece, createItem, updateItem, updateItemCounting, updateItemProfile, getItems, getItemById, getItemUnits, suggestPrefix, retirarItem } from "../api/items";
 import { getCategories } from "../api/categories";
 import { getObras } from "../api/obras";
 import ObraPicker from "./ObraPicker";
@@ -88,6 +88,9 @@ const UpdateItemModal = ({
   const [savedNames, setSavedNames] = useState({});
   const [aliasesText, setAliasesText] = useState("");
   const [aliasesSaved, setAliasesSaved] = useState("");
+  const [profileName, setProfileName] = useState("");
+  const [profileDescription, setProfileDescription] = useState("");
+  const [profileSaved, setProfileSaved] = useState({ name: "", description: "", aliases: "" });
   const [savedQuantities, setSavedQuantities] = useState({});
 
   const isLockedToItem = mode === "update" && itemId != null;
@@ -267,28 +270,56 @@ const UpdateItemModal = ({
   }, [selectedUpdateItem, currentCounting]);
 
   useEffect(() => {
-    const next = selectedUpdateItem?.aliases || "";
-    setAliasesText(next);
-    setAliasesSaved(next);
-  }, [selectedUpdateItem?.id, selectedUpdateItem?.aliases]);
+    const name = selectedUpdateItem?.name || "";
+    const description = selectedUpdateItem?.description || "";
+    const aliases = selectedUpdateItem?.aliases || "";
+    setProfileName(name);
+    setProfileDescription(description);
+    setAliasesText(aliases);
+    setAliasesSaved(aliases);
+    setProfileSaved({ name, description, aliases });
+  }, [selectedUpdateItem?.id, selectedUpdateItem?.name, selectedUpdateItem?.description, selectedUpdateItem?.aliases]);
 
-  const saveAliases = async () => {
+  const profileDirty = selectedUpdateItem && (
+    profileName.trim() !== (profileSaved.name || "").trim()
+    || (profileDescription || "").trim() !== (profileSaved.description || "").trim()
+    || aliasesText.trim() !== (profileSaved.aliases || "").trim()
+  );
+
+  const saveProfile = async () => {
     if (!selectedUpdateItem?.id || isLoading) return;
+    const name = profileName.trim();
+    if (!name) {
+      setError("El nombre no puede estar vacío");
+      return;
+    }
     setIsLoading(true);
     setError("");
     try {
-      const saved = await updateItemAliases(selectedUpdateItem.id, aliasesText.trim());
-      const next = saved?.aliases || "";
-      setAliasesText(next);
-      setAliasesSaved(next);
+      const saved = await updateItemProfile(selectedUpdateItem.id, {
+        name,
+        description: profileDescription,
+        aliases: aliasesText.trim(),
+      });
+      const next = {
+        name: saved?.name || name,
+        description: saved?.description || "",
+        aliases: saved?.aliases || "",
+      };
+      setProfileName(next.name);
+      setProfileDescription(next.description);
+      setAliasesText(next.aliases);
+      setAliasesSaved(next.aliases);
+      setProfileSaved(next);
       setItems((prev) => prev.map((item) => (
-        item.id === selectedUpdateItem.id ? { ...item, aliases: next } : item
+        item.id === selectedUpdateItem.id ? { ...item, ...next } : item
       )));
       setLockedItem((prev) => (
-        prev?.id === selectedUpdateItem.id ? { ...prev, aliases: next } : prev
+        prev?.id === selectedUpdateItem.id ? { ...prev, ...next } : prev
       ));
+      refreshItems?.();
     } catch (err) {
-      setError(err.message || "No se pudieron guardar los otros nombres");
+      setError(err.message || "No se pudo guardar la subcategoría");
     } finally {
       setIsLoading(false);
     }
@@ -1282,14 +1313,13 @@ const UpdateItemModal = ({
                 <>
                   {isLockedToItem ? (
                     <div className="mb-3">
-                      <label className="form-label fw-bold">Producto:</label>
-                      <div className="form-control-plaintext fw-semibold px-0">
+                      <div className="form-text px-0">
                         {lockedItem
-                          ? `${lockedItem.name} (${lockedItem.actualAmount} disp.${
+                          ? `${lockedItem.actualAmount} disp.${
                               lockedItem.zone_name
                                 ? ` — ${lockedItem.zone_name}`
                                 : ""
-                            })`
+                            }`
                           : "Cargando…"}
                       </div>
                     </div>
@@ -1341,25 +1371,47 @@ const UpdateItemModal = ({
                   )}
 
                   {selectedUpdateItem && (
-                    <div className="mb-3">
-                      <label className="form-label fw-bold" htmlFor="update-aliases">Otros nombres:</label>
-                      <input
-                        id="update-aliases"
-                        className="form-control"
-                        value={aliasesText}
-                        placeholder="codo, curva 90"
-                        onChange={(e) => setAliasesText(e.target.value)}
-                      />
-                      <div className="form-text">
-                        Separalos con coma. Sirven para encontrar este producto con otro nombre.
+                    <div className="mb-3 border rounded p-3">
+                      <div className="form-label fw-bold mb-2">Subcategoría</div>
+                      <div className="mb-2">
+                        <label className="form-label" htmlFor="update-item-name">Nombre</label>
+                        <input
+                          id="update-item-name"
+                          className="form-control"
+                          value={profileName}
+                          onChange={(e) => setProfileName(e.target.value)}
+                        />
+                      </div>
+                      <div className="mb-2">
+                        <label className="form-label" htmlFor="update-item-description">Descripción</label>
+                        <textarea
+                          id="update-item-description"
+                          className="form-control"
+                          rows="3"
+                          value={profileDescription}
+                          onChange={(e) => setProfileDescription(e.target.value)}
+                        />
+                      </div>
+                      <div className="mb-2">
+                        <label className="form-label" htmlFor="update-aliases">Otros nombres</label>
+                        <input
+                          id="update-aliases"
+                          className="form-control"
+                          value={aliasesText}
+                          placeholder="codo, curva 90"
+                          onChange={(e) => setAliasesText(e.target.value)}
+                        />
+                        <div className="form-text">
+                          Separalos con coma. Sirven para encontrar este producto con otro nombre.
+                        </div>
                       </div>
                       <button
                         type="button"
-                        className="btn btn-outline-primary btn-sm mt-2"
-                        disabled={isLoading || aliasesText.trim() === (aliasesSaved || "").trim()}
-                        onClick={saveAliases}
+                        className="btn btn-outline-primary btn-sm"
+                        disabled={isLoading || !profileDirty || !profileName.trim()}
+                        onClick={saveProfile}
                       >
-                        Guardar otros nombres
+                        Guardar subcategoría
                       </button>
                     </div>
                   )}

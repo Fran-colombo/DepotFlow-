@@ -21,6 +21,7 @@ import {
   retirarItem,
   updateItem,
   updateUnitProfile,
+  updateItemProfile,
   setUnitLabeled,
   uploadUnitImage,
 } from "../api/items";
@@ -740,6 +741,7 @@ const PieceCard = ({
             <input
               className="form-control form-control-sm"
               placeholder="Observación de esta pieza"
+              autoComplete="off"
               value={note}
               onChange={(e) => setNote(e.target.value)}
               onKeyDown={(e) => {
@@ -753,6 +755,9 @@ const PieceCard = ({
               <input
                 className="form-control form-control-sm"
                 placeholder="Quién la anotó. Vacío: fuiste vos"
+                autoComplete="off"
+                data-1p-ignore="true"
+                data-lpignore="true"
                 value={noteBy}
                 onChange={(e) => setNoteBy(e.target.value)}
               />
@@ -997,6 +1002,9 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
   const [discardError, setDiscardError] = useState("");
   const [addingMore, setAddingMore] = useState(false);
   const [offerAnother, setOfferAnother] = useState(false);
+  const [itemName, setItemName] = useState(item?.name || "");
+  const [itemDescription, setItemDescription] = useState(item?.description || "");
+  const [savingItemProfile, setSavingItemProfile] = useState(false);
 
   useEffect(() => {
     if (!isOpen || !item?.shed_id) {
@@ -1065,6 +1073,35 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
       }),
       loadDepotZones(),
     ]);
+  };
+
+  useEffect(() => {
+    setItemName(item?.name || "");
+    setItemDescription(item?.description || "");
+  }, [item?.id, item?.name, item?.description]);
+
+  const saveItemProfile = async () => {
+    const name = itemName.trim();
+    if (!item?.id || !name || savingItemProfile) return;
+    setSavingItemProfile(true);
+    setError("");
+    try {
+      const saved = await updateItemProfile(item.id, {
+        name,
+        description: itemDescription,
+      });
+      const next = {
+        name: saved?.name || name,
+        description: saved?.description || "",
+      };
+      setItemName(next.name);
+      setItemDescription(next.description);
+      onChanged?.(next);
+    } catch (err) {
+      setError(err.message || "No se pudo guardar la subcategoría");
+    } finally {
+      setSavingItemProfile(false);
+    }
   };
 
   useEffect(() => {
@@ -1668,7 +1705,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
         <div className="modal-content rounded shadow-lg">
           <div className="modal-header">
             <div>
-              <h5 className="modal-title mb-0">{item.name}</h5>
+              <h5 className="modal-title mb-0">{itemName || item.name}</h5>
               <div className="text-secondary small">
                 {item.category}
                 {isAdmin && item?.id ? (
@@ -1688,6 +1725,42 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
           </div>
           <div className="modal-body">
             {error && <div className="alert alert-danger py-2">{error}</div>}
+            <div className="border rounded p-3 mb-3">
+              <div className="mb-2">
+                <label className="form-label" htmlFor="detail-item-name">Nombre</label>
+                <input
+                  id="detail-item-name"
+                  className="form-control"
+                  value={itemName}
+                  onChange={(e) => setItemName(e.target.value)}
+                />
+              </div>
+              <div className="mb-2">
+                <label className="form-label" htmlFor="detail-item-description">Descripción</label>
+                <textarea
+                  id="detail-item-description"
+                  className="form-control"
+                  rows="2"
+                  value={itemDescription}
+                  onChange={(e) => setItemDescription(e.target.value)}
+                />
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-primary"
+                disabled={
+                  savingItemProfile
+                  || !itemName.trim()
+                  || (
+                    itemName.trim() === (item?.name || "").trim()
+                    && (itemDescription || "").trim() === (item?.description || "").trim()
+                  )
+                }
+                onClick={saveItemProfile}
+              >
+                Guardar subcategoría
+              </button>
+            </div>
             {loading ? (
               <div className="text-center py-4">
                 <div className="spinner-border text-primary" role="status">

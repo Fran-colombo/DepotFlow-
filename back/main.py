@@ -893,6 +893,47 @@ class AliasesBody(BaseModel):
     aliases: Optional[str] = ""
 
 
+class ItemProfileBody(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    aliases: Optional[str] = None
+
+
+def _item_profile_payload(item: models.Item) -> dict:
+    return {
+        "name": item.name or "",
+        "description": item.description or "",
+        "aliases": item.aliases or "",
+    }
+
+
+@app.put("/items/{item_id}/profile")
+def update_item_profile_route(
+    item_id: int,
+    body: ItemProfileBody,
+    db: item_dependency,
+    current_user: Annotated[dict, Depends(get_current_user)],
+):
+    from item_service import update_item_profile
+
+    item = db.query(models.Item).filter(models.Item.id == item_id, models.Item.status == 1).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Item not found")
+    try:
+        update_item_profile(
+            db,
+            item,
+            name=body.name,
+            description=body.description,
+            aliases=body.aliases,
+        )
+    except ItemServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
+    db.commit()
+    db.refresh(item)
+    return _item_profile_payload(item)
+
+
 @app.put("/items/{item_id}/aliases")
 def update_item_aliases(
     item_id: int,
@@ -900,10 +941,15 @@ def update_item_aliases(
     db: item_dependency,
     current_user: Annotated[dict, Depends(get_current_user)],
 ):
+    from item_service import update_item_profile
+
     item = db.query(models.Item).filter(models.Item.id == item_id, models.Item.status == 1).first()
     if not item:
         raise HTTPException(status_code=404, detail="Item not found")
-    item.aliases = (body.aliases or "").strip() or None
+    try:
+        update_item_profile(db, item, aliases=body.aliases)
+    except ItemServiceError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message)
     db.commit()
     return {"aliases": item.aliases or ""}
 

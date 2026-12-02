@@ -1221,7 +1221,12 @@ const Items = () => {
             setShowDetailModal(false);
             setDetailCode("");
           }}
-          onChanged={refreshCurrentPage}
+          onChanged={(patch) => {
+            if (patch && typeof patch === "object") {
+              setSelectedItem((prev) => (prev ? { ...prev, ...patch } : prev));
+            }
+            refreshCurrentPage();
+          }}
           onAddToPreparado={() => {
             const item = selectedItem;
             setShowDetailModal(false);

@@ -462,6 +462,17 @@ export const MANUAL_SECTIONS = [
         related: ["formas-contar", "retirar"],
       },
       {
+        id: "renombrar-producto",
+        title: "Cambiar el nombre o la descripción del producto",
+        summary: "Editar la subcategoría sin pasar por sysadmin.",
+        keywords: ["editar subcategoría", "cambiar nombre producto", "descripción", "actualizar nombre"],
+        body: [
+          { type: "p", text: "En **⋯** abrí **Actualizar stock**: arriba están **Nombre**, **Descripción** y **Otros nombres**. Tocá **Guardar subcategoría**." },
+          { type: "p", text: "También está en **Ver en detalle**, al principio de la ficha." },
+        ],
+        related: ["agregar-producto", "renombrar"],
+      },
+      {
         id: "renombrar",
         title: "Cambiar el nombre de las piezas",
         summary: "Corregir nombres de piezas que ya existen.",
@@ -470,7 +481,7 @@ export const MANUAL_SECTIONS = [
           { type: "p", text: "En **Actualizar stock**, en la lista de piezas o códigos que ya existen, cambiá el nombre y tocá **Guardar nombres**." },
           { type: "p", text: "También podés cambiar el nombre y la descripción desde la tarjeta de la pieza, en el detalle, con **Guardar pieza**." },
         ],
-        related: ["rota"],
+        related: ["rota", "renombrar-producto"],
       },
       {
         id: "etiquetas",
