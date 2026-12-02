@@ -2322,7 +2322,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                   />
                 </div>
               )}
-              {innerQuantity && actionUnit.kind === "retire" && (actionUnit.unit.available ?? actionUnit.unit.quantity || 0) > 1 && (
+              {innerQuantity && actionUnit.kind === "retire" && (actionUnit.unit.available ?? actionUnit.unit.quantity ?? 0) > 1 && (
                 <div className="mb-3">
                   <div className="form-check">
                     <input
