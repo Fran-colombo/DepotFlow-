@@ -706,17 +706,19 @@ def _inventario_place_label(place: str) -> str:
     return name
 
 
+def _inventario_depot_label(item) -> str:
+    zone = item.zone.name if item and item.zone else None
+    shed = item.shed.name if item and item.shed else None
+    return " · ".join([part for part in (shed, zone) if part]) or "En depósito"
+
+
 def _inventario_unit_place(unit, item, places) -> str:
     if unit.status == STATUS_FUERA_DE_SERVICIO:
         return "En reparación"
     if unit.status == STATUS_PREPARADA:
         return "Preparado para retirar"
     if unit.status == STATUS_EN_STOCK:
-        zone = item.zone.name if item and item.zone else None
-        shed = item.shed.name if item and item.shed else None
-        if shed and zone:
-            return f"{shed} · {zone}"
-        return zone or shed or "En depósito"
+        return _inventario_depot_label(item)
     names = [_inventario_place_label(row["place"]) for row in (places or []) if row.get("place")]
     names = [name for name in names if name]
     return " · ".join(dict.fromkeys(names)) if names else "En obra"
@@ -726,9 +728,7 @@ def _inventario_item_place(item, obras) -> str:
     names = [_inventario_place_label(row["place"]) for row in (obras or []) if row.get("place")]
     names = [name for name in names if name]
     depot = int(item.actualAmount or 0)
-    zone = item.zone.name if item and item.zone else None
-    shed = item.shed.name if item and item.shed else None
-    depot_label = " · ".join([part for part in (shed, zone) if part]) or "En depósito"
+    depot_label = _inventario_depot_label(item)
     if depot > 0 and names:
         return f"{depot_label} · " + " · ".join(dict.fromkeys(names))
     if depot > 0:
@@ -736,6 +736,98 @@ def _inventario_item_place(item, obras) -> str:
     if names:
         return " · ".join(dict.fromkeys(names))
     return "Sin stock"
+
+
+def _inventario_row(
+    *,
+    family="herramienta",
+    family_label="Máquina / herramienta",
+    category="",
+    subcategory="",
+    name="",
+    description="",
+    code="",
+    quantity=0,
+    place="",
+    item_id=None,
+    unit_id=None,
+    transport_id=None,
+    depot=0,
+    pending=0,
+):
+    return {
+        "family": family,
+        "family_label": family_label,
+        "category": category or "",
+        "subcategory": subcategory or name or "",
+        "name": name or "Sin nombre",
+        "description": (description or "").strip(),
+        "code": code or "",
+        "quantity": int(quantity or 0),
+        "depot": int(depot or 0),
+        "pending": int(pending or 0),
+        "place": place or "",
+        "detail": "",
+        "item_id": item_id,
+        "unit_id": unit_id,
+        "transport_id": transport_id,
+    }
+
+
+def _inventario_fleet(db: Session) -> list:
+    transports = db.query(models.Transport).order_by(models.Transport.kind.asc(), models.Transport.name.asc()).all()
+    names = {row.id: row.name for row in transports}
+    open_rows = (
+        db.query(models.TransportUse)
+        .filter(models.TransportUse.returned_at.is_(None))
+        .all()
+    )
+    open_by_id = {}
+    for use in open_rows:
+        open_by_id[use.transport_id] = use
+        if use.cart_id:
+            open_by_id[use.cart_id] = use
+        if use.with_transport_id:
+            open_by_id.setdefault(use.with_transport_id, use)
+    repair_place_by_id = {
+        row.transport_id: (row.place or "").strip()
+        for row in (
+            db.query(models.TransportRepair)
+            .filter(models.TransportRepair.returned_at.is_(None))
+            .all()
+        )
+    }
+    fleet = []
+    for row in transports:
+        use = open_by_id.get(row.id)
+        if row.in_repair:
+            workshop = repair_place_by_id.get(row.id) or ""
+            place = f"En reparación · {workshop}" if workshop else "En reparación"
+        elif use:
+            obra = (use.obra or "").strip()
+            if obra:
+                place = obra
+            elif use.cart_id == row.id or use.with_transport_id == row.id:
+                place = names.get(use.transport_id) or "Fuera"
+            else:
+                place = "Fuera"
+        else:
+            place = "En depósito"
+        family = "auto" if row.kind == "auto" else "carro"
+        fleet.append(_inventario_row(
+            family=family,
+            family_label="Auto" if family == "auto" else "Carro",
+            category="Autos" if family == "auto" else "Carros",
+            subcategory="Autos" if family == "auto" else "Carros",
+            name=row.name or "",
+            code=row.plate or "",
+            quantity=1,
+            depot=0 if use or row.in_repair else 1,
+            pending=1 if use or row.in_repair else 0,
+            place=place,
+            transport_id=row.id,
+        ))
+    return fleet
 
 
 def _inventario_payload(db: Session) -> dict:
@@ -769,26 +861,78 @@ def _inventario_payload(db: Session) -> dict:
     places_by_unit = pending_places_by_unit(db, [unit.id for unit in units])
 
     tools = []
+    detail = []
     for item in items:
+        item_name = item.name or "Sin nombre"
+        item_description = (item.description or "").strip()
         if item.track_units:
             quantity = 0
             depot = 0
             pending = 0
             places = []
+            depot_label = _inventario_depot_label(item)
             for unit in units_by_item.get(item.id) or []:
-                out = sum(int(row.get("quantity") or 0) for row in (places_by_unit.get(unit.id) or []))
+                unit_places = places_by_unit.get(unit.id) or []
+                out = sum(int(row.get("quantity") or 0) for row in unit_places)
+                unit_name = (unit.name or "").strip() or item_name
+                unit_description = (unit.description or "").strip() or item_description
                 if item.inner_quantity:
-                    qty = int(unit.quantity or 0) + out
+                    leftover = int(unit.quantity or 0)
+                    qty = leftover + out
                     if qty <= 0:
                         continue
+                    quantity += qty
+                    depot += leftover
+                    pending += out
+                    if leftover > 0:
+                        detail.append(_inventario_row(
+                            category=item.category,
+                            subcategory=item_name,
+                            name=unit_name,
+                            description=unit_description,
+                            code=unit.code or "",
+                            quantity=leftover,
+                            place=depot_label,
+                            item_id=item.id,
+                            unit_id=unit.id,
+                        ))
+                    for row in unit_places:
+                        amount = int(row.get("quantity") or 0)
+                        if amount <= 0:
+                            continue
+                        detail.append(_inventario_row(
+                            category=item.category,
+                            subcategory=item_name,
+                            name=unit_name,
+                            description=unit_description,
+                            code=unit.code or "",
+                            quantity=amount,
+                            place=_inventario_place_label(row.get("place") or "") or "En obra",
+                            item_id=item.id,
+                            unit_id=unit.id,
+                        ))
                 else:
                     qty = 1
-                quantity += qty
-                if unit.status == STATUS_EN_STOCK:
-                    depot += qty
-                else:
-                    pending += qty
-                places.append(_inventario_unit_place(unit, item, places_by_unit.get(unit.id) or []))
+                    quantity += qty
+                    if unit.status == STATUS_EN_STOCK:
+                        depot += qty
+                    else:
+                        pending += qty
+                    place = _inventario_unit_place(unit, item, unit_places)
+                    places.append(place)
+                    detail.append(_inventario_row(
+                        category=item.category,
+                        subcategory=item_name,
+                        name=unit_name,
+                        description=unit_description,
+                        code=unit.code or "",
+                        quantity=qty,
+                        place=place,
+                        item_id=item.id,
+                        unit_id=unit.id,
+                    ))
+                if item.inner_quantity:
+                    places.append(_inventario_unit_place(unit, item, unit_places))
             if quantity <= 0:
                 continue
             place = " · ".join(dict.fromkeys(part for part in places if part))
@@ -799,81 +943,57 @@ def _inventario_payload(db: Session) -> dict:
             if quantity <= 0:
                 continue
             place = _inventario_item_place(item, obras_by_item.get(item.id) or [])
-        tools.append({
-            "family": "herramienta",
-            "family_label": "Máquina / herramienta",
-            "category": item.category or "",
-            "name": item.name or "Sin nombre",
-            "description": (item.description or "").strip(),
-            "code": item.code_prefix or "",
-            "quantity": quantity,
-            "depot": depot,
-            "pending": pending,
-            "place": place,
-            "detail": "",
-            "item_id": item.id,
-        })
+            depot_label = _inventario_depot_label(item)
+            if depot > 0:
+                detail.append(_inventario_row(
+                    category=item.category,
+                    subcategory=item_name,
+                    name=item_name,
+                    description=item_description,
+                    quantity=depot,
+                    place=depot_label,
+                    item_id=item.id,
+                ))
+            for row in obras_by_item.get(item.id) or []:
+                amount = int(row.get("quantity") or 0)
+                if amount <= 0:
+                    continue
+                detail.append(_inventario_row(
+                    category=item.category,
+                    subcategory=item_name,
+                    name=item_name,
+                    description=item_description,
+                    quantity=amount,
+                    place=_inventario_place_label(row.get("place") or "") or "En obra",
+                    item_id=item.id,
+                ))
+        tools.append(_inventario_row(
+            category=item.category,
+            subcategory=item_name,
+            name=item_name,
+            description=item_description,
+            code=item.code_prefix or "",
+            quantity=quantity,
+            depot=depot,
+            pending=pending,
+            place=place,
+            item_id=item.id,
+        ))
     tools.sort(key=lambda row: (
         (row.get("category") or "").lower(),
         (row.get("name") or "").lower(),
     ))
+    detail.sort(key=lambda row: (
+        (row.get("category") or "").lower(),
+        (row.get("subcategory") or "").lower(),
+        (row.get("name") or "").lower(),
+        (row.get("code") or "").lower(),
+        (row.get("place") or "").lower(),
+    ))
 
-    transports = db.query(models.Transport).order_by(models.Transport.kind.asc(), models.Transport.name.asc()).all()
-    names = {row.id: row.name for row in transports}
-    open_rows = (
-        db.query(models.TransportUse)
-        .filter(models.TransportUse.returned_at.is_(None))
-        .all()
-    )
-    open_by_id = {}
-    for use in open_rows:
-        open_by_id[use.transport_id] = use
-        if use.cart_id:
-            open_by_id[use.cart_id] = use
-        if use.with_transport_id:
-            open_by_id.setdefault(use.with_transport_id, use)
-    repair_place_by_id = {
-        row.transport_id: (row.place or "").strip()
-        for row in (
-            db.query(models.TransportRepair)
-            .filter(models.TransportRepair.returned_at.is_(None))
-            .all()
-        )
-    }
-
-    fleet = []
-    for row in transports:
-        use = open_by_id.get(row.id)
-        if row.in_repair:
-            workshop = repair_place_by_id.get(row.id) or ""
-            place = f"En reparación · {workshop}" if workshop else "En reparación"
-        elif use:
-            obra = (use.obra or "").strip()
-            if obra:
-                place = obra
-            elif use.cart_id == row.id or use.with_transport_id == row.id:
-                place = names.get(use.transport_id) or "Fuera"
-            else:
-                place = "Fuera"
-        else:
-            place = "En depósito"
-        family = "auto" if row.kind == "auto" else "carro"
-        fleet.append({
-            "family": family,
-            "family_label": "Auto" if family == "auto" else "Carro",
-            "category": "Autos" if family == "auto" else "Carros",
-            "name": row.name or "",
-            "description": "",
-            "code": row.plate or "",
-            "quantity": 1,
-            "depot": 0 if use or row.in_repair else 1,
-            "pending": 1 if use or row.in_repair else 0,
-            "place": place,
-            "detail": "",
-            "transport_id": row.id,
-        })
-
+    fleet = _inventario_fleet(db)
     rows = tools + fleet
+    detail_rows = detail + fleet
     autos = [row for row in fleet if row["family"] == "auto"]
     carros = [row for row in fleet if row["family"] == "carro"]
     return {
@@ -885,18 +1005,24 @@ def _inventario_payload(db: Session) -> dict:
             "todo": len(rows),
             "cantidad": sum(int(row.get("quantity") or 0) for row in rows),
         },
+        "detail_totals": {
+            "herramientas": len(detail),
+            "autos": len(autos),
+            "carros": len(carros),
+            "todo": len(detail_rows),
+            "cantidad": sum(int(row.get("quantity") or 0) for row in detail_rows),
+        },
         "data": rows,
+        "detail": detail_rows,
         "herramientas": tools,
         "autos": autos,
         "carros": carros,
     }
 
 
-def _inventario_excel(payload: dict) -> BytesIO:
-    wb = Workbook()
-    sheet = wb.active
-    sheet.title = "Inventario"
-    headers = ["Tipo", "Categoría", "Subcategoría", "Descripción", "Prefijo / patente", "Cantidad total", "Dónde está"]
+def _write_inventario_sheet(wb, title, headers, rows, values_of, widths):
+    sheet = wb.active if wb.active.title == "Sheet" and wb.active["A1"].value is None else wb.create_sheet(title)
+    sheet.title = title
     header_fill = PatternFill("solid", fgColor="228BE6")
     header_font = Font(bold=True, color="FFFFFF")
     for col, header in enumerate(headers, start=1):
@@ -904,8 +1030,24 @@ def _inventario_excel(payload: dict) -> BytesIO:
         cell.fill = header_fill
         cell.font = header_font
         cell.alignment = Alignment(horizontal="center")
-    for index, row in enumerate(payload.get("data") or [], start=2):
-        values = [
+    for index, row in enumerate(rows, start=2):
+        for col, value in enumerate(values_of(row), start=1):
+            sheet.cell(index, col, value)
+    last = get_column_letter(len(headers))
+    sheet.auto_filter.ref = f"A1:{last}{max(len(rows) + 1, 1)}"
+    sheet.freeze_panes = "A2"
+    for col, width in enumerate(widths, start=1):
+        sheet.column_dimensions[get_column_letter(col)].width = width
+    return sheet
+
+
+def _inventario_excel(payload: dict) -> BytesIO:
+    wb = Workbook()
+    grouped_headers = ["Tipo", "Categoría", "Subcategoría", "Descripción", "Prefijo / patente", "Cantidad total", "Dónde está"]
+    detail_headers = ["Tipo", "Categoría", "Subcategoría", "Nombre", "Descripción", "Código / patente", "Cantidad", "Dónde está"]
+
+    def grouped_values(row):
+        return [
             row.get("family_label") or "",
             row.get("category") or "",
             row.get("name") or "",
@@ -914,13 +1056,35 @@ def _inventario_excel(payload: dict) -> BytesIO:
             int(row.get("quantity") or 0),
             row.get("place") or "",
         ]
-        for col, value in enumerate(values, start=1):
-            sheet.cell(index, col, value)
-    widths = [24, 28, 40, 48, 22, 16, 36]
-    for col, width in enumerate(widths, start=1):
-        sheet.column_dimensions[get_column_letter(col)].width = width
-    sheet.auto_filter.ref = f"A1:G{max(len(payload.get('data') or []) + 1, 1)}"
-    sheet.freeze_panes = "A2"
+
+    def detail_values(row):
+        return [
+            row.get("family_label") or "",
+            row.get("category") or "",
+            row.get("subcategory") or row.get("name") or "",
+            row.get("name") or "",
+            row.get("description") or "",
+            row.get("code") or "",
+            int(row.get("quantity") or 0),
+            row.get("place") or "",
+        ]
+
+    _write_inventario_sheet(
+        wb,
+        "Por subcategoría",
+        grouped_headers,
+        payload.get("data") or [],
+        grouped_values,
+        [24, 28, 40, 48, 22, 16, 36],
+    )
+    _write_inventario_sheet(
+        wb,
+        "Detalle",
+        detail_headers,
+        payload.get("detail") or [],
+        detail_values,
+        [24, 28, 36, 36, 48, 22, 12, 36],
+    )
     buffer = BytesIO()
     wb.save(buffer)
     buffer.seek(0)

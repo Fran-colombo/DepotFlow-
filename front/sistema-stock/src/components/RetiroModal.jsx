@@ -237,7 +237,9 @@ const RetirarItemModal = ({
           return;
         }
         if (innerQuantity) {
-          const available = selectedUnit?.quantity ?? 0;
+          const available = selectedUnit?.available != null
+            ? Number(selectedUnit.available)
+            : Math.max(0, Number(selectedUnit?.quantity || 0) - Number(selectedUnit?.reserved || 0));
           amount = available <= 1 || form.scope === "total" ? available : amount;
           if (!amount || amount < 1 || amount > available) {
             setError(`Podés retirar hasta ${available}`);
@@ -418,7 +420,7 @@ const RetirarItemModal = ({
                   </div>
                 )}
 
-                {item?.track_units && innerQuantity && form.code && (selectedUnit?.quantity ?? 0) > 1 && (
+                {item?.track_units && innerQuantity && form.code && (selectedUnit?.available ?? selectedUnit?.quantity ?? 0) > 1 && (
                   <div className="mb-3">
                     <div className="form-check">
                       <input
@@ -450,10 +452,13 @@ const RetirarItemModal = ({
                         onChange={(e) => setForm({ ...form, amount: e.target.value })}
                       />
                     ) : (
-                      <div className="form-text">Se retiran los {selectedUnit?.quantity ?? 0} de este código.</div>
+                      <div className="form-text">Se retiran los {selectedUnit?.available ?? selectedUnit?.quantity ?? 0} disponibles de este código.</div>
                     )}
                     {form.scope === "parcial" && (
-                      <div className="form-text">En este código quedan {selectedUnit?.quantity ?? 0}.</div>
+                      <div className="form-text">
+                        En este código quedan {selectedUnit?.available ?? selectedUnit?.quantity ?? 0} disponibles
+                        {Number(selectedUnit?.reserved || 0) > 0 ? ` (${selectedUnit.reserved} preparados)` : ""}.
+                      </div>
                     )}
                   </div>
                 )}

@@ -389,7 +389,11 @@ const PieceCard = ({
       : inner && place === "depot"
         ? "En depósito"
         : unit.status_label;
-  const canRetire = place === "depot" && (inner ? (unit.quantity || 0) > 0 : unit.status === "en_stock");
+  const reservedHere = Math.max(0, Number(unit.reserved || 0));
+  const availableHere = inner
+    ? Math.max(0, Number(unit.available != null ? unit.available : (unit.quantity || 0) - reservedHere))
+    : (unit.status === "en_stock" ? 1 : 0);
+  const canRetire = place === "depot" && availableHere > 0 && unit.status !== "preparada";
   const canReturn = place === "repair"
     ? (inner ? repairAmount > 0 : unit.status === "fuera_de_servicio")
     : place === "obra" && (inner ? obraPlaces.length > 0 : unit.status === "retirada");
@@ -451,7 +455,8 @@ const PieceCard = ({
               {unit.description && <div className="small">{unit.description}</div>}
               <div className="app-muted small">
                 {statusText}
-                {place === "depot" ? ` · ${unit.quantity ?? 1}${isMetro(item.unit) ? " m" : " en el código"}` : ""}
+                {place === "depot" ? ` · ${inner ? availableHere : (unit.quantity ?? 1)}${isMetro(item.unit) ? " m" : " en el código"}` : ""}
+                {place === "depot" && reservedHere > 0 ? ` · ${reservedHere} preparados` : ""}
                 {place === "obra" && obraLine ? ` · ${obraLine}` : ""}
                 {place === "repair" && inner && repairAmount > 0 ? ` · ${repairAmount}` : ""}
                 {unit.is_broken ? " · Rota" : ""}
@@ -1192,8 +1197,12 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
     });
   }, [units, codeFilter]);
   const inStock = useMemo(() => visibleUnits.filter((unit) => {
-    if (unit.status === "consumida") return false;
-    if (innerQuantity) return (unit.quantity || 0) > 0;
+    if (unit.status === "consumida" || unit.status === "preparada") return false;
+    if (innerQuantity) {
+      const reserved = Number(unit.reserved || 0);
+      const available = unit.available != null ? Number(unit.available) : Number(unit.quantity || 0) - reserved;
+      return available > 0;
+    }
     return unit.status === "en_stock";
   }), [visibleUnits, innerQuantity]);
   const onSite = useMemo(() => visibleUnits.filter((unit) => {
@@ -1256,7 +1265,9 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
       setPopupError(inShed ? "Indicá quién lo usó" : "Indicá quién lo retira");
       return;
     }
-    const max = actionUnit.unit.quantity || 0;
+    const max = actionUnit.unit.available != null
+      ? Number(actionUnit.unit.available)
+      : Math.max(0, Number(actionUnit.unit.quantity || 0) - Number(actionUnit.unit.reserved || 0));
     const amount = !innerQuantity
       ? 1
       : max <= 1 || retireScope === "total"
@@ -2311,7 +2322,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                   />
                 </div>
               )}
-              {innerQuantity && actionUnit.kind === "retire" && (actionUnit.unit.quantity || 0) > 1 && (
+              {innerQuantity && actionUnit.kind === "retire" && (actionUnit.unit.available ?? actionUnit.unit.quantity || 0) > 1 && (
                 <div className="mb-3">
                   <div className="form-check">
                     <input
@@ -2343,10 +2354,13 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                       onChange={(e) => setPopupAmount(e.target.value)}
                     />
                   ) : (
-                    <div className="form-text">Se retiran los {actionUnit.unit.quantity ?? 0}{measureMark(measureUnit)} de este código.</div>
+                    <div className="form-text">Se retiran los {actionUnit.unit.available ?? actionUnit.unit.quantity ?? 0}{measureMark(measureUnit)} disponibles de este código.</div>
                   )}
                   {retireScope === "parcial" && (
-                    <div className="form-text">En este código quedan {actionUnit.unit.quantity ?? 0}{measureMark(measureUnit)}.</div>
+                    <div className="form-text">
+                      En este código quedan {actionUnit.unit.available ?? actionUnit.unit.quantity ?? 0}{measureMark(measureUnit)} disponibles
+                      {Number(actionUnit.unit.reserved || 0) > 0 ? ` (${actionUnit.unit.reserved} preparados)` : ""}.
+                    </div>
                   )}
                 </div>
               )}

@@ -35,6 +35,7 @@ from notifications import NotificationService, enviar_mail_fallo_borrado, seed_d
 import zones
 from seed_admin import seed_admin_from_env
 from item_service import ItemServiceError, adjust_item_stock, create_item, item_unplaced_amount, pending_amounts, unplaced_amount
+from stock_reservation import reserved_item_quantities, reserved_unit_quantities
 from zone_stock import empty_duplicate_filter, item_ids_in_zone, location_zone_label, places_by_item_ids
 from item_import import build_import_template, import_items_from_excel, record_carga
 from item_transfer import (
@@ -296,11 +297,13 @@ def read_items(
         }
         unit_by_category = category_units_by_name(db)
         pending_by_item = pending_amounts(db, [item.id for item in items])
+        reserved_by_item = reserved_item_quantities(db, [item.id for item in items])
         places_map = places_by_item_ids(db, items)
 
         data = []
         for item in items:
             dto = ItemResponseDTO.model_validate(item)
+            dto.reserved_amount = int(reserved_by_item.get(item.id, 0) or 0)
             dto.missing_amount = unplaced_amount(item, pending_by_item.get(item.id, 0))
             dto.depot_zones = places_map.get(item.id) or []
             dto.zone_name = location_zone_label(
@@ -821,6 +824,7 @@ def get_item_details(
             "aliases": item.aliases,
             "totalAmount": item.totalAmount,
             "actualAmount": item.actualAmount,
+            "reserved_amount": reserved_item_quantities(db, [item.id]).get(item.id, 0),
             "is_available": item.is_available,
             "shed_id": item.shed_id,
             "zone_id": item.zone_id,
@@ -896,6 +900,8 @@ def _piece_place(unit: models.ItemUnit, item: models.Item | None, places) -> str
         return "Usada"
     if unit.status == "fuera_de_servicio":
         return "Fuera de servicio"
+    if unit.status == "preparada":
+        return "Preparado para retirar"
     if unit.status == "en_stock":
         zone = item.zone.name if item and item.zone else None
         return zone or "En depósito"
@@ -1091,7 +1097,9 @@ def _quantity_item_rows(db, text, situation, obra, category, shed_id, broken, wi
     return [item for _rank, item in scored]
 
 
-def _serialize_piece_unit(unit, item, places, photo_count):
+def _serialize_piece_unit(unit, item, places, photo_count, reserved=0):
+    inside = int(unit.quantity or 0) if item.inner_quantity else 1
+    held = int(reserved or 0)
     return {
         "kind": "unit",
         "id": unit.id,
@@ -1099,7 +1107,9 @@ def _serialize_piece_unit(unit, item, places, photo_count):
         "name": unit.name or "",
         "status": unit.status,
         "place": _piece_place(unit, item, places),
-        "quantity": int(unit.quantity or 0) if item.inner_quantity else 1,
+        "quantity": inside,
+        "reserved": held,
+        "available": max(0, inside - held) if item.inner_quantity else (0 if unit.status != "en_stock" else 1),
         "is_broken": bool(unit.is_broken),
         "labeled": bool(unit.labeled),
         "has_image": bool(unit.image_filename),
@@ -1111,7 +1121,9 @@ def _serialize_piece_unit(unit, item, places, photo_count):
     }
 
 
-def _serialize_piece_item(item, pending_places):
+def _serialize_piece_item(item, pending_places, reserved=0):
+    depot = int(item.actualAmount or 0)
+    held = int(reserved or 0)
     return {
         "kind": "item",
         "id": None,
@@ -1119,7 +1131,9 @@ def _serialize_piece_item(item, pending_places):
         "name": item.name or "",
         "status": "quantity",
         "place": _quantity_item_place(item, pending_places),
-        "quantity": int(item.actualAmount or 0),
+        "quantity": depot,
+        "reserved": held,
+        "available": max(0, depot - held),
         "is_broken": False,
         "labeled": True,
         "has_image": bool(item.image_filename),
@@ -1187,16 +1201,19 @@ def list_pieces(
     counts = photo_counts(db, [unit.id for unit, _item in unit_rows])
     quantity_ids = [item.id for kind, _rank, _key, _unit, item in page_entries if kind == "item"]
     places_by_item = _pending_places_by_item(db, quantity_ids)
+    reserved_units = reserved_unit_quantities(db, [unit.id for unit, _item in unit_rows])
+    reserved_items = reserved_item_quantities(db, quantity_ids)
     data = []
     for kind, _rank, _key, unit, item in page_entries:
         if kind == "item":
-            data.append(_serialize_piece_item(item, places_by_item.get(item.id)))
+            data.append(_serialize_piece_item(item, places_by_item.get(item.id), reserved_items.get(item.id, 0)))
             continue
         data.append(_serialize_piece_unit(
             unit,
             item,
             places_by_unit.get(unit.id),
             counts.get(unit.id, 1 if unit.image_filename else 0),
+            reserved_units.get(unit.id, 0),
         ))
     total_pages = ceil(total_records / size) if size else 0
     return {
@@ -1634,17 +1651,23 @@ def list_item_units(
         "retirada": "En obra",
         "consumida": "Usada",
         "fuera_de_servicio": "Fuera de servicio",
+        "preparada": "Preparado para retirar",
     }
     counts = photo_counts(db, unit_ids)
+    reserved_by_unit = reserved_unit_quantities(db, unit_ids)
     payload = []
     for unit in units:
         places = places_by_unit.get(unit.id, [])
+        held = int(reserved_by_unit.get(unit.id, 0) or 0)
+        inside = int(unit.quantity or 0)
         payload.append({
             "id": unit.id,
             "code": unit.code,
             "status": unit.status,
             "status_label": labels.get(unit.status, unit.status),
-            "quantity": int(unit.quantity or 0),
+            "quantity": inside,
+            "reserved": held,
+            "available": max(0, inside - held),
             "out_quantity": sum(row["quantity"] for row in places) if item.inner_quantity else 0,
             "out_places": places,
             "name": unit.name,

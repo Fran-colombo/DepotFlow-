@@ -26,7 +26,8 @@ const chosenSnapshot = (piece) => ({
   name: piece.name || "",
   item_id: piece.item_id,
   status: piece.status,
-  quantity: Math.max(1, Number(piece.quantity) || 1),
+  quantity: Math.max(1, Number(piece.available != null ? piece.available : piece.quantity) || 1),
+  reserved: Math.max(0, Number(piece.reserved) || 0),
 });
 
 const Piezas = () => {
@@ -175,7 +176,7 @@ const Piezas = () => {
       try {
         await retirarItem({
           itemId: piece.item_id,
-          amount: piece.quantity || 1,
+          amount: piece.available != null ? piece.available : (piece.quantity || 1),
           place,
           personWhoTook: who,
           codes: [piece.code],
@@ -508,7 +509,10 @@ const Piezas = () => {
                     <div className="fw-bold">{quantityOnly ? piece.name : piece.code}</div>
                     {!quantityOnly && piece.name && <div>{piece.name}</div>}
                     {quantityOnly && (
-                      <div className="small">Por cantidad · {piece.quantity ?? 0} en depósito</div>
+                      <div className="small">
+                        Por cantidad · {piece.available ?? piece.quantity ?? 0} en depósito
+                        {Number(piece.reserved || 0) > 0 ? ` · ${piece.reserved} preparados` : ""}
+                      </div>
                     )}
                     {piece.is_broken && <div className="small text-danger">Rota</div>}
                     {!quantityOnly && !piece.labeled && <div className="small">Sin etiqueta</div>}

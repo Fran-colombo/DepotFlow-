@@ -16,6 +16,7 @@ class ItemResponseDTO(BaseModel):
     aliases: Optional[str] = None
     totalAmount: int
     actualAmount: int
+    reserved_amount: int = 0
     is_available: bool
     shed_id: Optional[int] = None
     zone_id: Optional[int] = None

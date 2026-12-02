@@ -706,7 +706,7 @@ def _bind_viaje(db, viaje, direction: str, person: str, place: str, moment: date
     return created
 
 
-def _store_retiro_history(db, dto, user_id, user_name, quien, action, no_return, units, moment, viaje):
+def _store_retiro_history(db, dto, user_id, user_name, quien, action, no_return, units, moment, viaje, unit_amounts=None):
     existing = None
     if viaje is not None:
         existing = _find_retiro_line(db, viaje.id, dto.itemId, action, no_return)
@@ -717,7 +717,7 @@ def _store_retiro_history(db, dto, user_id, user_name, quien, action, no_return,
             existing.turnback = False
             existing.turnbackDate = None
         _append_note(existing, dto.note)
-        _add_history_units(db, existing.id, units)
+        _add_history_units(db, existing.id, units, unit_amounts)
         db.flush()
         return existing
     history = models.History(
@@ -736,7 +736,7 @@ def _store_retiro_history(db, dto, user_id, user_name, quien, action, no_return,
     )
     db.add(history)
     db.flush()
-    link_history_units(db, history.id, units)
+    link_history_units(db, history.id, units, unit_amounts)
     viaje = _bind_viaje(db, viaje, "retiro", quien, dto.place, moment, user_id)
     history.viaje_id = viaje.id
     db.flush()
@@ -822,7 +822,7 @@ def _retirar_item(dto: retiroDTO.RetiroDTO, db, user_id: int, user_name: str):
     if item.actualAmount < dto.amount:
         raise HTTPException(400, "No hay suficiente stock")
 
-    force_quantity = bool(getattr(dto, "forceQuantity", False))
+    force_quantity = bool(getattr(dto, "forceQuantity", False)) and not item.track_units
 
     if not item.track_units or force_quantity:
         from stock_reservation import available_quantity
@@ -858,17 +858,25 @@ def _retirar_item(dto: retiroDTO.RetiroDTO, db, user_id: int, user_name: str):
 
     no_return = in_shed or ((category_is_consumable(db, item.category) or bool(dto.noReturn)) and not repair)
     units = []
-    if force_quantity:
+    unit_amounts = None
+    if force_quantity and not item.track_units:
         units = []
     elif item.inner_quantity:
         if not dto.codes or len(dto.codes) != 1:
             raise HTTPException(400, "Elegí el código")
         try:
+            from stock_reservation import available_inner_quantity
             unit = find_unit_by_code(db, dto.codes[0])
             if not unit or unit.item_id != item.id:
                 raise ItemServiceError("El código no pertenece a este artículo")
+            room = available_inner_quantity(db, unit, dto.ignorePreparedTripId)
+            if dto.amount > room:
+                raise ItemServiceError(
+                    f"En {unit.code} quedan {room} disponibles (el resto puede estar preparado)"
+                )
             units = [take_inner_quantity(unit, dto.amount, consume=no_return)]
             align_depot_zones(db, units[0], item)
+            unit_amounts = {units[0].id: int(dto.amount)}
         except ItemServiceError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message)
     elif item.track_units:
@@ -892,7 +900,7 @@ def _retirar_item(dto: retiroDTO.RetiroDTO, db, user_id: int, user_name: str):
         item.actualAmount -= dto.amount
 
     history = _store_retiro_history(
-        db, dto, user_id, user_name, quien_tomo, action, no_return, units, moment, viaje,
+        db, dto, user_id, user_name, quien_tomo, action, no_return, units, moment, viaje, unit_amounts,
     )
     return history, units
 

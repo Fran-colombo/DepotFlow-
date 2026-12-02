@@ -19,8 +19,9 @@ const parseUnits = (res) => {
 
 const remainingInside = (unit, reservedByUnitId) => {
   const inside = Math.max(0, Number(unit.quantity || 0));
-  const reserved = Number(reservedByUnitId?.get?.(unit.id) || 0);
-  return Math.max(0, inside - reserved);
+  const server = Number(unit.reserved || 0);
+  const draft = Number(reservedByUnitId?.get?.(unit.id) || 0);
+  return Math.max(0, inside - server - draft);
 };
 
 const PreparadoItemPicker = ({

@@ -115,6 +115,9 @@ def _apply_lines(db: Session, trip: models.PreparedTrip, rows: List[PreparedLine
                 if unit and unit.item_id != item.id:
                     raise HTTPException(status_code=400, detail=f"El código {code} no es de {item.name}")
 
+            if item.inner_quantity and not unit:
+                raise HTTPException(status_code=400, detail=f"Elegí el código de {item.name}")
+
             if unit:
                 if item.track_units and unit.status != STATUS_EN_STOCK:
                     raise HTTPException(status_code=400, detail=f"{unit.code} no está en depósito")
@@ -367,7 +370,7 @@ def retirar_preparado(
                 raise HTTPException(status_code=404, detail="No está ese producto")
             codes = [line.code] if line.code else None
             no_return = category_is_consumable(db, item.category)
-            force_quantity = not line.unit_id and not (line.code or "").strip()
+            force_quantity = (not item.track_units) and not line.unit_id and not (line.code or "").strip()
             _retirar_item(
                 retiroDTO.RetiroDTO(
                     itemId=line.item_id,

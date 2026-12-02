@@ -31,7 +31,8 @@ const KIND_LABELS = {
 };
 
 const ANALYSIS_OPTIONS = [
-  ["inventario", "Inventario completo"],
+  ["inventario", "Inventario por subcategoría"],
+  ["inventario-detalle", "Inventario detallado"],
   ["consumo", "Consumo y restock"],
   ["movimientos", "Movimientos del período"],
   ["stock", "Stock bajo / sin stock"],
@@ -209,7 +210,7 @@ const ReportesPage = () => {
         } else if (analysis === "pendientes") {
           const data = await getPendientesReport(selectedObra || undefined);
           if (!cancelled) setPendientes(data);
-        } else if (analysis === "inventario") {
+        } else if (analysis === "inventario" || analysis === "inventario-detalle") {
           const data = await getInventarioReport();
           if (!cancelled) setInventario(data);
         }
@@ -333,17 +334,18 @@ const ReportesPage = () => {
 
   const allSelected = form.item_ids.length === 0;
 
+  const inventarioDetalle = analysis === "inventario-detalle";
   const inventarioRows = useMemo(() => {
-    const rows = inventario?.data || [];
+    const rows = inventarioDetalle ? inventario?.detail || [] : inventario?.data || [];
     const family = inventarioFamily;
     const needle = inventarioFilter.trim().toLowerCase();
     return rows.filter((row) => {
       if (family && row.family !== family) return false;
       if (!needle) return true;
-      const blob = `${row.name || ""} ${row.description || ""} ${row.code || ""} ${row.category || ""} ${row.place || ""} ${row.detail || ""}`.toLowerCase();
+      const blob = `${row.name || ""} ${row.subcategory || ""} ${row.description || ""} ${row.code || ""} ${row.category || ""} ${row.place || ""} ${row.detail || ""}`.toLowerCase();
       return blob.includes(needle);
     });
-  }, [inventario, inventarioFamily, inventarioFilter]);
+  }, [inventario, inventarioFamily, inventarioFilter, inventarioDetalle]);
 
   const exportInventario = async () => {
     setExportingInventario(true);
@@ -374,7 +376,7 @@ const ReportesPage = () => {
       {tab === "analisis" && (
         <>
           <p className="text-secondary">
-            Miradas rápidas de inventario, consumo, ingresos, stock bajo y pendientes. El inventario lista cada subcategoría con su descripción y la cantidad total, más autos y carros, incluido lo que está en reparación.
+            Miradas rápidas de inventario, consumo, ingresos, stock bajo y pendientes. Hay un inventario por subcategoría y otro detallado, pieza por pieza.
           </p>
           <div className="d-flex flex-wrap gap-2 mb-3">
             {ANALYSIS_OPTIONS.map(([key, label]) => (
@@ -460,13 +462,15 @@ const ReportesPage = () => {
           {analysisError && <div className="alert alert-danger">{analysisError}</div>}
           {analysisLoading ? (
             <div className="text-secondary">Cargando análisis…</div>
-          ) : analysis === "inventario" && inventario ? (
+          ) : (analysis === "inventario" || analysis === "inventario-detalle") && inventario ? (
             <div className="vstack gap-3">
               <div className="card">
                 <div className="card-body">
                   <div className="d-flex flex-wrap justify-content-between gap-2 mb-3">
                     <div className="text-secondary small">
-                      Subcategorías con su descripción y la cantidad total (depósito, obra y reparación). No entra lo tirado ni lo ya usado.
+                      {inventarioDetalle
+                        ? "Cada pieza, código y lugar (depósito, obra o reparación). Lo que es solo cantidad se parte por dónde está. No entra lo tirado ni lo ya usado."
+                        : "Una fila por subcategoría, con descripción y la cantidad total (depósito, obra y reparación). No entra lo tirado ni lo ya usado."}
                     </div>
                     <button
                       type="button"
@@ -480,8 +484,8 @@ const ReportesPage = () => {
                   <div className="row g-2 mb-3">
                     <div className="col-md-3">
                       <div className="border rounded p-2">
-                        <div className="small text-secondary">Máquinas y herramientas</div>
-                        <div className="fs-5 fw-semibold">{inventario.totals?.herramientas ?? 0}</div>
+                        <div className="small text-secondary">{inventarioDetalle ? "Líneas de piezas" : "Máquinas y herramientas"}</div>
+                        <div className="fs-5 fw-semibold">{(inventarioDetalle ? inventario.detail_totals : inventario.totals)?.herramientas ?? 0}</div>
                       </div>
                     </div>
                     <div className="col-md-3">
@@ -499,7 +503,7 @@ const ReportesPage = () => {
                     <div className="col-md-3">
                       <div className="border rounded p-2">
                         <div className="small text-secondary">Cantidad total</div>
-                        <div className="fs-5 fw-semibold">{inventario.totals?.cantidad ?? 0}</div>
+                        <div className="fs-5 fw-semibold">{(inventarioDetalle ? inventario.detail_totals : inventario.totals)?.cantidad ?? 0}</div>
                       </div>
                     </div>
                   </div>
@@ -517,7 +521,7 @@ const ReportesPage = () => {
                   </div>
                   <input
                     className="form-control mb-3"
-                    placeholder="Buscar por nombre, descripción, patente, categoría o lugar…"
+                    placeholder="Buscar por nombre, código, descripción, patente, categoría o lugar…"
                     value={inventarioFilter}
                     onChange={(e) => setInventarioFilter(e.target.value)}
                   />
@@ -527,26 +531,52 @@ const ReportesPage = () => {
                     <div className="table-responsive" style={{ maxHeight: 520, overflowY: "auto" }}>
                       <table className="table table-sm mb-0">
                         <thead>
-                          <tr>
-                            <th>Tipo</th>
-                            <th>Categoría</th>
-                            <th>Subcategoría</th>
-                            <th>Descripción</th>
-                            <th>Prefijo / patente</th>
-                            <th>Cant. total</th>
-                            <th>Dónde está</th>
-                          </tr>
+                          {inventarioDetalle ? (
+                            <tr>
+                              <th>Tipo</th>
+                              <th>Categoría</th>
+                              <th>Subcategoría</th>
+                              <th>Nombre</th>
+                              <th>Descripción</th>
+                              <th>Código / patente</th>
+                              <th>Cant.</th>
+                              <th>Dónde está</th>
+                            </tr>
+                          ) : (
+                            <tr>
+                              <th>Tipo</th>
+                              <th>Categoría</th>
+                              <th>Subcategoría</th>
+                              <th>Descripción</th>
+                              <th>Prefijo / patente</th>
+                              <th>Cant. total</th>
+                              <th>Dónde está</th>
+                            </tr>
+                          )}
                         </thead>
                         <tbody>
                           {inventarioRows.map((row, index) => (
-                            <tr key={`${row.family}-${row.item_id || row.transport_id || row.code || index}`}>
+                            <tr key={`${row.family}-${row.item_id || row.transport_id || row.code || index}-${row.unit_id || ""}-${row.place || ""}`}>
                               <td>{row.family_label}</td>
                               <td>{row.category || "—"}</td>
-                              <td>{row.name}</td>
-                              <td>{row.description || "—"}</td>
-                              <td>{row.code || "—"}</td>
-                              <td>{row.quantity}</td>
-                              <td>{row.place || "—"}</td>
+                              {inventarioDetalle ? (
+                                <>
+                                  <td>{row.subcategory || row.name}</td>
+                                  <td>{row.name}</td>
+                                  <td>{row.description || "—"}</td>
+                                  <td>{row.code || "—"}</td>
+                                  <td>{row.quantity}</td>
+                                  <td>{row.place || "—"}</td>
+                                </>
+                              ) : (
+                                <>
+                                  <td>{row.name}</td>
+                                  <td>{row.description || "—"}</td>
+                                  <td>{row.code || "—"}</td>
+                                  <td>{row.quantity}</td>
+                                  <td>{row.place || "—"}</td>
+                                </>
+                              )}
                             </tr>
                           ))}
                         </tbody>

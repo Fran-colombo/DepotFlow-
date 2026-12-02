@@ -29,6 +29,8 @@ import PrepararChoiceModal from "../components/PrepararChoiceModal";
 import { countPreparados } from "../api/preparados";
 
 const isConsumable = (item) => Boolean(item?.is_consumable);
+const reservedOf = (item) => Math.max(0, Number(item?.reserved_amount || 0));
+const depotOf = (item) => Math.max(0, Number(item?.actualAmount || 0) - reservedOf(item));
 
 const Items = () => {
   const [items, setItems] = useState([]);
@@ -529,7 +531,7 @@ const Items = () => {
           <div className="d-md-none d-flex flex-column gap-3">
             {filteredItems.length > 0 ? (
               filteredItems.map((item) => {
-                const isOutOfStock = item.actualAmount === 0;
+                const isOutOfStock = depotOf(item) === 0;
                 const cantEliminate = item.actualAmount != item.totalAmount;
                 const canReturn = item.actualAmount !== item.totalAmount;
                 const moreOpen = openMenuId === item.id;
@@ -578,8 +580,9 @@ const Items = () => {
                     </div>
                     <div className="small text-secondary mb-1">{getLocationLabel(item)}</div>
                     <div className={`fw-semibold mb-2 ${isOutOfStock ? "text-danger" : "text-dark"}`}>
-                      {item.actualAmount}{measureMark(item.unit)} en depósito
-                      {item.totalAmount !== item.actualAmount ? ` · ${item.totalAmount}${measureMark(item.unit)} en total` : ""}
+                      {depotOf(item)}{measureMark(item.unit)} en depósito
+                      {reservedOf(item) > 0 ? ` · ${reservedOf(item)}${measureMark(item.unit)} preparados` : ""}
+                      {item.totalAmount !== depotOf(item) ? ` · ${item.totalAmount}${measureMark(item.unit)} en total` : ""}
                     </div>
                     {item.missing_amount > 0 && (
                       <div className="small text-warning-emphasis mb-2">
@@ -723,7 +726,7 @@ const Items = () => {
               <tbody>
                 {filteredItems.length > 0 ? (
                 filteredItems.map((item, rowIndex) => {
-                  const isOutOfStock = item.actualAmount === 0;
+                  const isOutOfStock = depotOf(item) === 0;
                   const cantEliminate = item.actualAmount != item.totalAmount;
                   const canReturn = item.actualAmount !== item.totalAmount;
                   const menuDropUp =
@@ -790,9 +793,12 @@ const Items = () => {
                       </td>
                       <td className="text-end">
                         <div className={`fw-semibold ${isOutOfStock ? "text-danger" : "text-dark"}`}>
-                          {item.actualAmount}{measureMark(item.unit)} en depósito
+                          {depotOf(item)}{measureMark(item.unit)} en depósito
                         </div>
-                        {item.totalAmount !== item.actualAmount && (
+                        {reservedOf(item) > 0 && (
+                          <div className="app-muted small">{reservedOf(item)}{measureMark(item.unit)} preparados</div>
+                        )}
+                        {item.totalAmount !== depotOf(item) && (
                           <div className="app-muted small">{item.totalAmount}{measureMark(item.unit)} en total</div>
                         )}
                         {item.missing_amount > 0 && (
@@ -819,7 +825,7 @@ const Items = () => {
                         <div className="d-inline-flex align-items-center gap-1">
                           <button
                             onClick={() => handleShowRetirarModal(item)}
-                            disabled={item.actualAmount === 0 || isLoading}
+                            disabled={depotOf(item) === 0 || isLoading}
                             className="btn btn-sm btn-outline-danger"
                             title="Retirar"
                           >
@@ -827,7 +833,7 @@ const Items = () => {
                           </button>
                           <button
                             onClick={() => startPrepareItem(item)}
-                            disabled={item.actualAmount === 0 || isLoading}
+                            disabled={depotOf(item) === 0 || isLoading}
                             className="btn btn-sm btn-outline-primary"
                             title="Preparar para retirar"
                           >
