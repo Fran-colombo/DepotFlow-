@@ -1043,15 +1043,15 @@ export const MANUAL_SECTIONS = [
       {
         id: "informe-usos",
         title: "Informe de usos",
-        summary: "Cuántos días hábiles se usó cada auto y el calendario con horarios.",
-        keywords: ["informe", "usos", "días hábiles", "feriados", "calendario", "horarios", "excel", "persona", "auto"],
+        summary: "Elegí varios autos y, día por día, quién se llevó cada uno y a qué hora.",
+        keywords: ["informe", "usos", "días hábiles", "feriados", "calendario", "horarios", "excel", "quién", "auto"],
         body: [
-          { type: "p", text: "Tocá **Informe de usos**. Filtrá por persona, auto y periodo (desde / hasta). Si no ponés fechas, usa desde la primera salida hasta hoy." },
+          { type: "p", text: "Tocá **Informe de usos**. Elegí **uno o más autos** y el periodo (desde / hasta). Si no ponés fechas, usa desde la primera salida hasta hoy." },
           { type: "list", items: [
             "Cuenta solo **días hábiles** (lunes a viernes, sin feriados nacionales).",
-            "Por cada persona y auto muestra: de X días hábiles, Y se llevó el auto y Z no.",
-            "Abajo, un calendario día a día con fecha y horarios: **Viernes 16/10/2026 11:00 → 17:05**. Si la salida cruza varios días, aparece un renglón por día.",
-            "**Exportar Excel**: resumen, calendario y salidas. El archivo se llama **persona-auto-usos.xlsx** (si falta persona o auto, ese tramo no va).",
+            "Agrupa **por fecha**. En cada día, para cada auto elegido, muestra **quién se lo llevó y a qué hora**. Si ese día nadie lo sacó, dice **nadie se lo llevó**.",
+            "Si el auto ya estaba afuera de un día anterior, aclara **lo tenía desde** esa fecha y hora, no un Sí/No.",
+            "**Exportar Excel**: resumen por auto, hoja **Por día** (fecha, quién, cuándo) y salidas.",
           ] },
           { type: "p", text: "Si no se pueden cargar los feriados, el informe sigue con lunes a viernes y lo avisa." },
         ],

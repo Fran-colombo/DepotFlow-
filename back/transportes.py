@@ -3,7 +3,7 @@ from io import BytesIO
 from typing import Annotated, Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse, StreamingResponse
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -518,6 +518,7 @@ class FineExportBody(BaseModel):
 class UseReportBody(BaseModel):
     persona: Optional[str] = None
     transport_id: Optional[int] = None
+    transport_ids: Optional[list[int]] = None
     desde: Optional[str] = None
     hasta: Optional[str] = None
 
@@ -782,6 +783,57 @@ def _use_covers_day(use: models.TransportUse, day: date) -> bool:
     return start <= day <= end
 
 
+def _normalize_transport_ids(transport_id, transport_ids) -> list[int]:
+    values = []
+    if transport_ids:
+        values.extend(transport_ids)
+    if transport_id:
+        values.append(transport_id)
+    seen = set()
+    out = []
+    for item in values:
+        try:
+            number = int(item)
+        except (TypeError, ValueError):
+            continue
+        if number in seen:
+            continue
+        seen.add(number)
+        out.append(number)
+    return out
+
+
+def _occupancy_for_day(use: models.TransportUse, day: date) -> dict:
+    slot = _hours_for_day(use, day)
+    person = (use.person or "").strip() or "Sin nombre"
+    picked_today = bool(use.left_at) and use.left_at.date() == day
+    left_clock = _clock_hm(use.left_at)
+    if picked_today:
+        if use.returned_at and use.returned_at.date() == day:
+            when = f"se lo llevó {left_clock} → devolvió {slot['to']}"
+        elif slot["to"] == "sigue afuera":
+            when = f"se lo llevó {left_clock} · sigue afuera"
+        else:
+            when = f"se lo llevó {left_clock} → {slot['to']}"
+    else:
+        since = f"{use.left_at.strftime('%d/%m')} {left_clock}"
+        if use.returned_at and use.returned_at.date() == day:
+            when = f"lo tenía desde {since} → devolvió {slot['to']}"
+        elif slot["to"] == "sigue afuera":
+            when = f"lo tenía desde {since} · sigue afuera"
+        else:
+            when = f"lo tenía desde {since}"
+    return {
+        "person": person,
+        "when": when,
+        "hours_label": slot["label"],
+        "picked_today": picked_today,
+        "use_id": use.id,
+        "left_at": _iso(use.left_at),
+        "returned_at": _iso(use.returned_at),
+    }
+
+
 def _hours_for_day(use: models.TransportUse, day: date) -> dict:
     left = use.left_at
     back = use.returned_at
@@ -818,37 +870,45 @@ def _build_use_report(
     db: Session,
     persona: Optional[str] = None,
     transport_id: Optional[int] = None,
+    transport_ids: Optional[list[int]] = None,
     desde: Optional[str] = None,
     hasta: Optional[str] = None,
 ) -> dict:
-    person = " ".join((persona or "").split())
+    ids = _normalize_transport_ids(transport_id, transport_ids)
+    if not ids:
+        raise HTTPException(status_code=400, detail="Elegí al menos un auto")
     start_day = _optional_day(desde, "La fecha desde")
     end_day = _optional_day(hasta, "La fecha hasta")
     if start_day and end_day and end_day < start_day:
         raise HTTPException(status_code=400, detail="La fecha hasta no puede ser anterior a la desde")
-    query = (
-        db.query(models.TransportUse, models.Transport)
-        .join(models.Transport, models.Transport.id == models.TransportUse.transport_id)
-        .filter(models.Transport.kind == "auto")
+    cars = (
+        db.query(models.Transport)
+        .filter(models.Transport.id.in_(ids), models.Transport.kind == "auto")
+        .all()
     )
-    if person:
-        query = query.filter(models.TransportUse.person == person)
-    if transport_id:
-        query = query.filter(models.TransportUse.transport_id == transport_id)
-    rows = query.order_by(
-        models.TransportUse.person.asc(),
-        models.Transport.name.asc(),
-        models.TransportUse.left_at.asc(),
-        models.TransportUse.id.asc(),
-    ).all()
-    if not rows:
-        raise HTTPException(status_code=400, detail="No hay usos con ese filtro")
+    by_id = {row.id: row for row in cars}
+    missing = [item for item in ids if item not in by_id]
+    if missing:
+        raise HTTPException(status_code=400, detail="Ese auto no está")
+    ordered_cars = [by_id[item] for item in ids]
+    rows = (
+        db.query(models.TransportUse)
+        .filter(models.TransportUse.transport_id.in_(ids))
+        .order_by(models.TransportUse.left_at.asc(), models.TransportUse.id.asc())
+        .all()
+    )
+    uses_by_car: dict[int, list] = {item: [] for item in ids}
+    for use in rows:
+        uses_by_car.setdefault(use.transport_id, []).append(use)
     today = date.today()
     if not start_day:
-        start_day = min(use.left_at.date() for use, _row in rows if use.left_at)
+        left_dates = [use.left_at.date() for use in rows if use.left_at]
+        if not left_dates:
+            raise HTTPException(status_code=400, detail="Indicá el periodo")
+        start_day = min(left_dates)
     if not end_day:
         end_candidates = []
-        for use, _row in rows:
+        for use in rows:
             if use.returned_at:
                 end_candidates.append(use.returned_at.date())
             else:
@@ -858,58 +918,56 @@ def _build_use_report(
         end_day = today
     holidays, holidays_incomplete = holidays_in_range(start_day, end_day)
     habiles = working_days(start_day, end_day, holidays)
-    groups: dict[tuple[str, int], dict] = {}
-    for use, row in rows:
-        key = ((use.person or "").strip(), row.id)
-        group = groups.get(key)
-        if not group:
-            group = {
-                "person": (use.person or "").strip() or "Sin nombre",
+    cars_out = []
+    days_out = []
+    for day in habiles:
+        day_cars = []
+        for row in ordered_cars:
+            people = [
+                _occupancy_for_day(use, day)
+                for use in uses_by_car.get(row.id, [])
+                if _use_covers_day(use, day)
+            ]
+            day_cars.append(
+                {
+                    "transport_id": row.id,
+                    "plate": row.plate or "",
+                    "name": row.name or "",
+                    "taken": bool(people),
+                    "people": people,
+                    "who_label": (
+                        " · ".join(f"{item['person']} · {item['when']}" for item in people)
+                        if people
+                        else "nadie se lo llevó"
+                    ),
+                }
+            )
+        days_out.append(
+            {
+                "date": day.isoformat(),
+                "label": _weekday_label(day),
+                "cars": day_cars,
+            }
+        )
+    for row in ordered_cars:
+        taken_days = sum(1 for day in days_out if next(car for car in day["cars"] if car["transport_id"] == row.id)["taken"])
+        empty_days = len(habiles) - taken_days
+        cars_out.append(
+            {
                 "transport_id": row.id,
                 "plate": row.plate or "",
                 "name": row.name or "",
-                "uses": [],
-            }
-            groups[key] = group
-        group["uses"].append(use)
-    groups_out = []
-    for group in groups.values():
-        used_days = []
-        unused_days = []
-        calendar = []
-        for day in habiles:
-            slots = [_hours_for_day(use, day) for use in group["uses"] if _use_covers_day(use, day)]
-            entry = {
-                "date": day.isoformat(),
-                "label": _weekday_label(day),
-                "used": bool(slots),
-                "hours": slots,
-                "hours_label": " · ".join(slot["label"] for slot in slots) if slots else "",
-            }
-            calendar.append(entry)
-            if slots:
-                used_days.append(entry)
-            else:
-                unused_days.append(entry)
-        groups_out.append(
-            {
-                "person": group["person"],
-                "transport_id": group["transport_id"],
-                "plate": group["plate"],
-                "name": group["name"],
                 "working_days": len(habiles),
-                "days_with_car": len(used_days),
-                "days_without_car": len(unused_days),
+                "days_with_use": taken_days,
+                "days_without_use": empty_days,
                 "summary": (
-                    f"De {len(habiles)} días hábiles, {len(used_days)} se llevó el auto"
-                    f" y {len(unused_days)} no."
+                    f"De {len(habiles)} días hábiles, {taken_days} se lo llevaron"
+                    f" y {empty_days} nadie se lo llevó."
                 ),
-                "used_days": used_days,
-                "unused_days": unused_days,
-                "calendar": calendar,
                 "trips": [
                     {
                         "id": use.id,
+                        "person": (use.person or "").strip() or "Sin nombre",
                         "left_at": _iso(use.left_at),
                         "returned_at": _iso(use.returned_at),
                         "label": (
@@ -918,11 +976,10 @@ def _build_use_report(
                             f"{('sigue afuera' if not use.returned_at else _weekday_label(use.returned_at.date()) + ' ' + _clock_hm(use.returned_at))}"
                         ),
                     }
-                    for use in group["uses"]
+                    for use in uses_by_car.get(row.id, [])
                 ],
             }
         )
-    groups_out.sort(key=lambda item: (item["person"].lower(), item["plate"] or item["name"]))
     return {
         "from": start_day.isoformat(),
         "to": end_day.isoformat(),
@@ -931,7 +988,8 @@ def _build_use_report(
         "working_days": len(habiles),
         "holidays": [day.isoformat() for day in sorted(holidays)],
         "holidays_incomplete": holidays_incomplete,
-        "groups": groups_out,
+        "cars": cars_out,
+        "days": days_out,
     }
 
 
@@ -980,6 +1038,7 @@ def use_report(
     current_user: Annotated[dict, Depends(get_current_user)],
     persona: str = "",
     transport_id: Optional[int] = None,
+    transport_ids: Annotated[Optional[list[int]], Query()] = None,
     desde: str = "",
     hasta: str = "",
 ):
@@ -987,6 +1046,7 @@ def use_report(
         db,
         persona=persona,
         transport_id=transport_id,
+        transport_ids=transport_ids,
         desde=desde,
         hasta=hasta,
     )
@@ -1005,21 +1065,17 @@ def _slug_filename(value: Optional[str]) -> str:
     return "".join(cleaned).strip("_")
 
 
-def _use_report_filename(report: dict, persona: Optional[str], transport_id: Optional[int]) -> str:
-    parts = []
-    person = _slug_filename(persona)
-    if person:
-        parts.append(person)
-    plate = ""
-    if transport_id:
-        for group in report.get("groups") or []:
-            if group.get("transport_id") == transport_id:
-                plate = _slug_filename(group.get("plate") or group.get("name"))
-                break
-    if plate:
-        parts.append(plate)
-    parts.append("usos")
-    return f"{'-'.join(parts)}.xlsx"
+def _use_report_filename(report: dict) -> str:
+    plates = [
+        _slug_filename(car.get("plate") or car.get("name"))
+        for car in report.get("cars") or []
+    ]
+    plates = [plate for plate in plates if plate]
+    if not plates:
+        return "usos.xlsx"
+    if len(plates) <= 3:
+        return f"{'-'.join(plates)}-usos.xlsx"
+    return f"{len(plates)}_autos-usos.xlsx"
 
 
 @router.post("/usos/informe/export")
@@ -1032,16 +1088,19 @@ def export_use_report(
         db,
         persona=body.persona,
         transport_id=body.transport_id,
+        transport_ids=body.transport_ids,
         desde=body.desde,
         hasta=body.hasta,
     )
     wb = Workbook()
     summary = wb.active
     summary.title = "Resumen"
-    calendar = wb.create_sheet("Calendario")
+    calendar = wb.create_sheet("Por día")
     trips = wb.create_sheet("Salidas")
     header_fill = PatternFill("solid", fgColor="228BE6")
     header_font = Font(bold=True, color="FFFFFF")
+    empty_font = Font(color="667085", italic=True)
+    date_fill = PatternFill("solid", fgColor="E7F5FF")
 
     def write_header(sheet, headers):
         for col, header in enumerate(headers, start=1):
@@ -1052,58 +1111,66 @@ def export_use_report(
 
     write_header(
         summary,
-        ["Persona", "Patente", "Auto", "Días hábiles", "Con auto", "Sin auto", "Resumen"],
+        ["Patente", "Auto", "Días hábiles", "Se lo llevaron", "Nadie se lo llevó", "Resumen"],
     )
-    for index, group in enumerate(report["groups"], start=2):
+    for index, car in enumerate(report["cars"], start=2):
         values = [
-            group["person"],
-            group["plate"],
-            group["name"],
-            group["working_days"],
-            group["days_with_car"],
-            group["days_without_car"],
-            group["summary"],
+            car["plate"],
+            car["name"],
+            car["working_days"],
+            car["days_with_use"],
+            car["days_without_use"],
+            car["summary"],
         ]
         for col, value in enumerate(values, start=1):
             summary.cell(index, col, value)
-    for col, width in enumerate((18, 12, 22, 12, 12, 12, 48), start=1):
+    for col, width in enumerate((12, 22, 12, 14, 18, 56), start=1):
         summary.column_dimensions[get_column_letter(col)].width = width
     summary.freeze_panes = "A2"
 
     write_header(
         calendar,
-        ["Persona", "Patente", "Auto", "Día", "Fecha", "Se lo llevó", "Horarios"],
+        ["Fecha", "Día", "Patente", "Auto", "Quién", "Cuándo"],
     )
     row_index = 2
-    for group in report["groups"]:
-        for day in group["calendar"]:
-            values = [
-                group["person"],
-                group["plate"],
-                group["name"],
-                day["label"],
-                day["date"],
-                "Sí" if day["used"] else "No",
-                day["hours_label"],
-            ]
-            for col, value in enumerate(values, start=1):
-                calendar.cell(row_index, col, value)
-            row_index += 1
-    for col, width in enumerate((18, 12, 22, 22, 12, 12, 36), start=1):
+    for day in report["days"]:
+        first_of_day = True
+        for car in day["cars"]:
+            people = car.get("people") or []
+            rows = people or [{"person": "nadie se lo llevó", "when": ""}]
+            for who in rows:
+                values = [
+                    day["date"],
+                    day["label"],
+                    car["plate"],
+                    car["name"],
+                    who.get("person") or "",
+                    who.get("when") or "",
+                ]
+                for col, value in enumerate(values, start=1):
+                    cell = calendar.cell(row_index, col, value)
+                    if first_of_day:
+                        cell.fill = date_fill
+                    if not car.get("taken"):
+                        if col >= 5:
+                            cell.font = empty_font
+                row_index += 1
+                first_of_day = False
+    for col, width in enumerate((12, 22, 12, 22, 22, 44), start=1):
         calendar.column_dimensions[get_column_letter(col)].width = width
     calendar.freeze_panes = "A2"
 
     write_header(
         trips,
-        ["Persona", "Patente", "Auto", "Salida", "Devolución", "Detalle"],
+        ["Patente", "Auto", "Quién", "Salida", "Devolución", "Detalle"],
     )
     trip_index = 2
-    for group in report["groups"]:
-        for trip in group["trips"]:
+    for car in report["cars"]:
+        for trip in car.get("trips") or []:
             values = [
-                group["person"],
-                group["plate"],
-                group["name"],
+                car["plate"],
+                car["name"],
+                trip.get("person") or "",
                 trip["left_at"] or "",
                 trip["returned_at"] or "sigue afuera",
                 trip["label"],
@@ -1111,7 +1178,7 @@ def export_use_report(
             for col, value in enumerate(values, start=1):
                 trips.cell(trip_index, col, value)
             trip_index += 1
-    for col, width in enumerate((18, 12, 22, 20, 20, 40), start=1):
+    for col, width in enumerate((12, 22, 22, 20, 20, 44), start=1):
         trips.column_dimensions[get_column_letter(col)].width = width
     trips.freeze_panes = "A2"
 
@@ -1122,7 +1189,7 @@ def export_use_report(
     buffer = BytesIO()
     wb.save(buffer)
     buffer.seek(0)
-    filename = _use_report_filename(report, body.persona, body.transport_id)
+    filename = _use_report_filename(report)
     return StreamingResponse(
         buffer,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

@@ -162,17 +162,18 @@ export function listUsesOnDay(fecha, transportId) {
   return apiFetch(`/transportes/usos?${params.toString()}`);
 }
 
-export function getUseReport({ persona = "", transportId = "", desde = "", hasta = "" } = {}) {
+export function getUseReport({ transportIds = [], desde = "", hasta = "" } = {}) {
   const params = new URLSearchParams();
-  if (persona) params.set("persona", persona);
-  if (transportId) params.set("transport_id", String(transportId));
+  (transportIds || []).forEach((id) => {
+    if (id) params.append("transport_ids", String(id));
+  });
   if (desde) params.set("desde", desde);
   if (hasta) params.set("hasta", hasta);
   const query = params.toString();
   return apiFetch(`/transportes/usos/informe${query ? `?${query}` : ""}`);
 }
 
-export async function exportUseReport({ persona = "", transportId = "", desde = "", hasta = "" } = {}) {
+export async function exportUseReport({ transportIds = [], desde = "", hasta = "" } = {}) {
   const token = localStorage.getItem("authToken");
   const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
   const response = await fetch(`${base}/transportes/usos/informe/export`, {
@@ -182,8 +183,7 @@ export async function exportUseReport({ persona = "", transportId = "", desde = 
       ...(token && { Authorization: `Bearer ${token}` }),
     },
     body: JSON.stringify({
-      persona: persona || null,
-      transport_id: transportId || null,
+      transport_ids: (transportIds || []).filter(Boolean),
       desde: desde || null,
       hasta: hasta || null,
     }),

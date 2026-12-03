@@ -495,6 +495,15 @@ body {
   margin-top: 0.75rem;
 }
 
+.use-report-day-block {
+  margin-bottom: 0.9rem;
+}
+
+.use-report-day-heading {
+  font-weight: 700;
+  margin-bottom: 0.35rem;
+}
+
 .use-report-day-list {
   display: flex;
   flex-direction: column;
@@ -503,7 +512,7 @@ body {
 
 .use-report-day-list li {
   display: grid;
-  grid-template-columns: minmax(11rem, 14rem) 1fr;
+  grid-template-columns: minmax(8rem, 12rem) 1fr;
   gap: 0.75rem;
   align-items: baseline;
 }
@@ -514,10 +523,18 @@ body {
 
 .use-report-day-free .use-report-day-hours {
   color: #667085;
+  font-style: italic;
 }
 
 .use-report-day-used .use-report-day-hours {
   color: #101828;
+}
+
+.obra-picker-check {
+  display: inline-block;
+  width: 1rem;
+  flex: 0 0 1rem;
+  font-weight: 700;
 }
 
 .fines-modal .fines-table-wrap {

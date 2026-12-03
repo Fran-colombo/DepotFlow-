@@ -2497,8 +2497,7 @@ function FineDetailModal({ fine, isAdmin, onClose, onChange, onRefresh }) {
 }
 
 function UseReportModal({ autos, onClose, onError }) {
-  const [person, setPerson] = useState("");
-  const [autoId, setAutoId] = useState("");
+  const [autoIds, setAutoIds] = useState([]);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
@@ -2506,13 +2505,16 @@ function UseReportModal({ autos, onClose, onError }) {
   const [report, setReport] = useState(null);
 
   const filters = {
-    persona: person.trim(),
-    transportId: autoId || "",
+    transportIds: autoIds,
     desde: formatDateText(from),
     hasta: formatDateText(to),
   };
 
   const loadReport = async () => {
+    if (!autoIds.length) {
+      onError?.("Elegí al menos un auto");
+      return;
+    }
     if (from && !parsedDayKey(formatDateText(from))) {
       onError?.("La fecha desde es día/mes/año");
       return;
@@ -2534,6 +2536,10 @@ function UseReportModal({ autos, onClose, onError }) {
   };
 
   const exportReport = async () => {
+    if (!autoIds.length) {
+      onError?.("Elegí al menos un auto");
+      return;
+    }
     setExporting(true);
     try {
       await exportUseReport(filters);
@@ -2554,15 +2560,18 @@ function UseReportModal({ autos, onClose, onError }) {
           </div>
           <div className="modal-body">
             <div className="use-report-filters row g-2">
-              <div className="col-md-4">
-                <label className="form-label">Persona</label>
-                <PersonPicker value={person} onChange={setPerson} />
+              <div className="col-md-6">
+                <label className="form-label">Autos</label>
+                <PlatePicker
+                  autos={autos}
+                  value={autoIds}
+                  onChange={setAutoIds}
+                  multiple
+                  allowEmpty
+                  placeholder="Elegí uno o más autos"
+                />
               </div>
-              <div className="col-md-4">
-                <label className="form-label">Auto</label>
-                <PlatePicker autos={autos} value={autoId} onChange={setAutoId} allowEmpty placeholder="Todos" />
-              </div>
-              <div className="col-md-2">
+              <div className="col-md-3">
                 <label className="form-label">Desde</label>
                 <input
                   className="form-control"
@@ -2575,7 +2584,7 @@ function UseReportModal({ autos, onClose, onError }) {
                   onBlur={() => setFrom(formatDateText(from))}
                 />
               </div>
-              <div className="col-md-2">
+              <div className="col-md-3">
                 <label className="form-label">Hasta</label>
                 <input
                   className="form-control"
@@ -2603,34 +2612,35 @@ function UseReportModal({ autos, onClose, onError }) {
                   Periodo {report.from_display} → {report.to_display} · {report.working_days} días hábiles
                   {report.holidays_incomplete ? " · no se pudieron cargar todos los feriados" : ""}
                 </div>
-                {(report.groups || []).map((group) => (
-                  <div key={`${group.person}-${group.transport_id}`} className="border rounded p-3 mb-3">
-                    <div className="fw-semibold">
-                      {group.person} · {group.plate || group.name}
-                      {group.plate && group.name ? ` · ${group.name}` : ""}
-                    </div>
-                    <div className="mb-2">{group.summary}</div>
-                    <div className="use-report-calendar">
-                      <div className="fw-semibold small mb-2">Calendario</div>
-                      {(group.calendar || []).length === 0 ? (
-                        <div className="small app-muted">No hay días hábiles en el periodo.</div>
-                      ) : (
+                {(report.cars || []).map((car) => (
+                  <div key={car.transport_id} className="small mb-1">
+                    <span className="fw-semibold">{car.plate || car.name}</span>
+                    {car.plate && car.name ? ` · ${car.name}` : ""}: {car.summary}
+                  </div>
+                ))}
+                <div className="use-report-calendar mt-3">
+                  {(report.days || []).length === 0 ? (
+                    <div className="small app-muted">No hay días hábiles en el periodo.</div>
+                  ) : (
+                    (report.days || []).map((day) => (
+                      <div key={day.date} className="use-report-day-block">
+                        <div className="use-report-day-heading">{day.label}</div>
                         <ul className="list-unstyled small mb-0 use-report-day-list">
-                          {(group.calendar || []).map((day) => (
-                            <li key={day.date} className={day.used ? "use-report-day-used" : "use-report-day-free"}>
-                              <span className="use-report-day-label">{day.label}</span>
+                          {(day.cars || []).map((car) => (
+                            <li key={car.transport_id} className={car.taken ? "use-report-day-used" : "use-report-day-free"}>
+                              <span className="use-report-day-label">{car.plate || car.name}</span>
                               <span className="use-report-day-hours">
-                                {day.used
-                                  ? (day.hours || []).map((slot) => `${slot.from} → ${slot.to}`).join(" · ") || day.hours_label || "—"
-                                  : "sin auto"}
+                                {car.taken
+                                  ? (car.people || []).map((who) => `${who.person} · ${who.when}`).join(" · ")
+                                  : "nadie se lo llevó"}
                               </span>
                             </li>
                           ))}
                         </ul>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                      </div>
+                    ))
+                  )}
+                </div>
               </div>
             )}
           </div>
