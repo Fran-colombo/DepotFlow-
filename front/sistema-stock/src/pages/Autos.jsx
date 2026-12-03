@@ -402,7 +402,7 @@ function KmLine({ row }) {
 }
 
 function canPass(row) {
-  if (!row.out) return false;
+  if (!row.out || row.in_repair) return false;
   if (row.kind === "auto") return row.place === "En uso";
   return row.place === "Prestado" || (row.place || "").startsWith("En la obra");
 }
@@ -462,6 +462,7 @@ const Autos = () => {
   const [fineSort, setFineSort] = useState("fecha_persona_auto");
   const [useReportOpen, setUseReportOpen] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [returnRepairOnOpen, setReturnRepairOnOpen] = useState(false);
 
   const load = async () => {
     const [data, fineRows] = await Promise.all([listTransportes(), listFines()]);
@@ -469,8 +470,9 @@ const Autos = () => {
     setFines(Array.isArray(fineRows) ? fineRows : []);
   };
 
-  const openDetail = async (id) => {
+  const openDetail = async (id, opts = {}) => {
     const data = await getTransporte(id);
+    setReturnRepairOnOpen(Boolean(opts.returnRepair));
     setDetail(data);
     setDetailId(id);
   };
@@ -651,7 +653,15 @@ const Autos = () => {
                   </div>
                 </button>
                 <div className="card-footer bg-white border-0 pt-0 d-flex flex-wrap gap-2">
-                  {!row.out ? (
+                  {row.in_repair ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-success"
+                      onClick={() => openDetail(row.id, { returnRepair: true }).catch((err) => tell("error", err.message))}
+                    >
+                      Volvió del taller
+                    </button>
+                  ) : !row.out ? (
                     <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => setMove({ id: row.id, kind: "auto", action: "leave" })}>
                       Salir
                     </button>
@@ -989,9 +999,11 @@ const Autos = () => {
         <Detail
           row={detail}
           isAdmin={isAdmin}
+          startReturnRepair={returnRepairOnOpen}
           onClose={() => {
             setDetail(null);
             setDetailId(null);
+            setReturnRepairOnOpen(false);
           }}
           onLeave={() => setMove({ id: detail.id, kind: detail.kind, action: "leave" })}
           onReturn={() => setMove({ id: detail.id, kind: detail.kind, action: "return", row: detail })}
@@ -1292,7 +1304,7 @@ function UseHistory({ row }) {
   );
 }
 
-function Detail({ row, isAdmin, onClose, onLeave, onReturn, onPass, onPastUse, onFine, onOpenFine, onSaved, onError }) {
+function Detail({ row, isAdmin, startReturnRepair = false, onClose, onLeave, onReturn, onPass, onPastUse, onFine, onOpenFine, onSaved, onError }) {
   const [shownNotes, setShownNotes] = useState(3);
   const [note, setNote] = useState("");
   const [noteBy, setNoteBy] = useState("");
@@ -1301,6 +1313,7 @@ function Detail({ row, isAdmin, onClose, onLeave, onReturn, onPass, onPastUse, o
   const [placesOpen, setPlacesOpen] = useState(false);
   const [repairsOpen, setRepairsOpen] = useState(false);
   const [repairForm, setRepairForm] = useState(null);
+  const [fixNote, setFixNote] = useState("");
   const [profile, setProfile] = useState({
     name: row.name || "",
     plate: row.plate || "",
@@ -1310,6 +1323,7 @@ function Detail({ row, isAdmin, onClose, onLeave, onReturn, onPass, onPastUse, o
     is_broken: Boolean(row.is_broken),
     damage_note: row.damage_note || "",
   });
+  const closingBreakage = Boolean(row.is_broken) && !profile.is_broken && !row.in_repair;
   const notes = Array.isArray(row.notes) ? row.notes : [];
   const fines = Array.isArray(row.fines) ? row.fines : [];
   const repairs = Array.isArray(row.repairs) ? row.repairs : [];
@@ -1332,6 +1346,14 @@ function Detail({ row, isAdmin, onClose, onLeave, onReturn, onPass, onPastUse, o
   };
 
   const saveProfile = async () => {
+    if (profile.is_broken && !profile.damage_note.trim()) {
+      onError("Contá qué tiene");
+      return;
+    }
+    if (closingBreakage && !fixNote.trim()) {
+      onError("Contá qué se le hizo");
+      return;
+    }
     setSaving(true);
     try {
       await updateTransporte(row.id, {
@@ -1342,8 +1364,10 @@ function Detail({ row, isAdmin, onClose, onLeave, onReturn, onPass, onPastUse, o
         next_service_km: optionalKm(profile.next_service_km),
         is_broken: profile.is_broken,
         damage_note: profile.damage_note.trim(),
+        ...(closingBreakage ? { fix_note: fixNote.trim() } : {}),
       });
-      await onSaved("Se guardó la ficha.");
+      setFixNote("");
+      await onSaved(closingBreakage ? "Se arregló." : "Se guardó la ficha.");
     } catch (err) {
       onError(err.message || "No se pudo guardar");
     } finally {
@@ -1371,6 +1395,18 @@ function Detail({ row, isAdmin, onClose, onLeave, onReturn, onPass, onPastUse, o
       still_broken: false,
     });
   };
+
+  useEffect(() => {
+    if (!startReturnRepair || !row.in_repair) return;
+    setRepairForm({
+      mode: "return",
+      picked_up_by: "",
+      fix_note: "",
+      returned_at: todayKey(),
+      cost: "",
+      still_broken: false,
+    });
+  }, [startReturnRepair, row.id, row.in_repair]);
 
   const saveRepair = async () => {
     if (!repairForm) return;
@@ -1489,14 +1525,18 @@ function Detail({ row, isAdmin, onClose, onLeave, onReturn, onPass, onPastUse, o
               </>
             )}
             <div className="d-flex flex-wrap gap-2 my-3">
-              {!row.out ? (
+              {row.in_repair ? (
+                <button type="button" className="btn btn-outline-success" disabled={saving} onClick={openReturnRepair}>
+                  Volvió del taller
+                </button>
+              ) : !row.out ? (
                 <button type="button" className="btn btn-outline-danger" onClick={onLeave}>
                   Salir
                 </button>
               ) : (
                 <button type="button" className="btn btn-outline-success" onClick={onReturn}>Devolver</button>
               )}
-              {canPass(row) && (
+              {!row.in_repair && canPass(row) && (
                 <button type="button" className="btn btn-outline-primary" onClick={onPass}>Pasar</button>
               )}
               {isAdmin && (
@@ -1537,6 +1577,15 @@ function Detail({ row, isAdmin, onClose, onLeave, onReturn, onPass, onPastUse, o
                     onChange={(e) => setProfile({ ...profile, damage_note: e.target.value })}
                   />
                 )}
+                {closingBreakage && (
+                  <textarea
+                    className="form-control my-2"
+                    rows="2"
+                    placeholder="Qué se le hizo"
+                    value={fixNote}
+                    onChange={(e) => setFixNote(e.target.value)}
+                  />
+                )}
                 {row.in_repair ? (
                   <div className="alert alert-warning py-2 small mb-2">
                     Está en el taller{openRepair?.place ? ` · ${openRepair.place}` : ""}.
@@ -1558,7 +1607,9 @@ function Detail({ row, isAdmin, onClose, onLeave, onReturn, onPass, onPastUse, o
                     Ver roturas{repairs.length ? ` (${repairs.length})` : ""}
                   </button>
                 </div>
-                <button type="button" className="btn btn-primary" disabled={saving} onClick={saveProfile}>Guardar ficha</button>
+                <button type="button" className="btn btn-primary" disabled={saving} onClick={saveProfile}>
+                  {closingBreakage ? "Se arregló" : "Guardar ficha"}
+                </button>
               </div>
             )}
 
@@ -1811,17 +1862,31 @@ function RepairHistoryModal({ repairs, plate, onClose }) {
                 {repairs.map((item) => (
                   <li key={item.id} className="border rounded p-2 mb-2">
                     <div className="fw-semibold">
-                      {item.open ? "En el taller" : "Cerrada"}
-                      {item.still_broken && !item.open ? " · volvió y sigue roto" : ""}
+                      {item.open
+                        ? item.place
+                          ? "En el taller"
+                          : "Abierta"
+                        : item.still_broken
+                          ? "Cerrada · volvió y sigue roto"
+                          : item.place
+                            ? "Cerrada"
+                            : "Arreglada"}
                     </div>
                     <div className="small">{item.reason}</div>
-                    <div className="small app-muted">
-                      Llevaron: {formatDay(item.sent_at)} · {item.place} · {item.taken_by}
-                    </div>
+                    {item.place || item.taken_by ? (
+                      <div className="small app-muted">
+                        Llevaron: {formatDay(item.sent_at)}
+                        {item.place ? ` · ${item.place}` : ""}
+                        {item.taken_by ? ` · ${item.taken_by}` : ""}
+                      </div>
+                    ) : (
+                      <div className="small app-muted">Desde {formatDay(item.sent_at)}</div>
+                    )}
                     {!item.open && (
                       <>
                         <div className="small app-muted">
-                          Volvió: {formatDay(item.returned_at)} · {item.picked_up_by}
+                          {item.place ? "Volvió" : "Arreglada"}: {formatDay(item.returned_at)}
+                          {item.picked_up_by ? ` · ${item.picked_up_by}` : ""}
                           {item.cost != null ? ` · ${formatPesos(item.cost)}` : ""}
                         </div>
                         {item.fix_note ? <div className="small">Qué le hicieron: {item.fix_note}</div> : null}

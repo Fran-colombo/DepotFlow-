@@ -264,7 +264,9 @@ def _summary(row: models.Transport, open_use, names: dict, joined_cart=None) -> 
         km_until = int(row.next_service_km) - int(row.current_km)
     place = "En depósito"
     with_name = ""
-    if open_use:
+    if row.in_repair:
+        place = "En el taller"
+    elif open_use:
         if open_use.transport_id == row.id and row.kind == "auto":
             place = "En uso"
             if open_use.cart_id:
@@ -350,6 +352,7 @@ class ProfileBody(BaseModel):
     next_service_km: Optional[int] = None
     is_broken: bool = False
     damage_note: Optional[str] = None
+    fix_note: Optional[str] = None
 
 
 class NoteBody(BaseModel):
@@ -398,6 +401,74 @@ def _open_repair(db: Session, transport_id: int):
         .order_by(models.TransportRepair.sent_at.desc(), models.TransportRepair.id.desc())
         .first()
     )
+
+
+def _actor_name(db: Session, current_user: dict) -> str:
+    try:
+        return get_user_name_by_id(db, current_user.get("user_id")) or ""
+    except HTTPException:
+        return current_user.get("username") or ""
+
+
+def _ensure_open_breakage(db: Session, row: models.Transport, reason: str):
+    why = (reason or "").strip() or (row.damage_note or "").strip() or "Roto"
+    open_row = _open_repair(db, row.id)
+    if open_row:
+        open_row.reason = why
+        return open_row
+    item = models.TransportRepair(
+        transport_id=row.id,
+        reason=why,
+        place="",
+        taken_by="",
+        sent_at=datetime.now(),
+    )
+    db.add(item)
+    return item
+
+
+def _close_open_use(db: Session, row: models.Transport, when: datetime):
+    use = _open_for(db, row.id)
+    if not use:
+        return None
+    closed_at = when if when >= use.left_at else use.left_at
+    use.returned_at = closed_at
+    if row.kind == "auto" and use.transport_id == row.id:
+        joined = _joined_cart(db, row.id)
+        if joined:
+            joined.returned_at = closed_at if closed_at >= joined.left_at else joined.left_at
+    return use
+
+
+def _close_breakage(
+    db: Session,
+    row: models.Transport,
+    *,
+    fix_note: str,
+    picked_up_by: str,
+    returned_at: datetime,
+    still_broken: bool = False,
+    cost=None,
+):
+    repair = _open_repair(db, row.id)
+    if repair is None:
+        repair = models.TransportRepair(
+            transport_id=row.id,
+            reason=(row.damage_note or "").strip() or "Roto",
+            place="",
+            taken_by="",
+            sent_at=returned_at,
+        )
+        db.add(repair)
+    if returned_at.date() < repair.sent_at.date():
+        returned_at = repair.sent_at
+    repair.returned_at = returned_at
+    repair.picked_up_by = picked_up_by or ""
+    repair.fix_note = fix_note
+    if cost is not None:
+        repair.cost = cost
+    repair.still_broken = still_broken
+    return repair
 
 
 def _day_moment(value: Optional[str], label: str) -> datetime:
@@ -1092,6 +1163,10 @@ def read_transporte(
     current_user: Annotated[dict, Depends(get_current_user)],
 ):
     row = _get(db, transport_id)
+    if row.kind == "auto" and row.is_broken and _open_repair(db, row.id) is None:
+        _ensure_open_breakage(db, row, row.damage_note or "Roto")
+        db.commit()
+        db.refresh(row)
     names = _names(db)
     open_use = _open_for(db, row.id)
     uses = (
@@ -1182,10 +1257,33 @@ def update_transporte(
         row.last_service_at = _moment(body.last_service_at) if (body.last_service_at or "").strip() else None
         row.last_service_km = _km(body.last_service_km)
         row.next_service_km = _km(body.next_service_km)
-        if row.in_repair and not body.is_broken:
+        was_broken = bool(row.is_broken)
+        will_broken = bool(body.is_broken)
+        if row.in_repair and not will_broken:
             raise HTTPException(status_code=400, detail="Está en el taller: primero registrá que volvió")
-        row.is_broken = bool(body.is_broken)
-        row.damage_note = (body.damage_note or "").strip() or None if body.is_broken else None
+        if will_broken:
+            note = (body.damage_note or "").strip()
+            if not note:
+                raise HTTPException(status_code=400, detail="Contá qué tiene")
+            row.is_broken = True
+            row.damage_note = note
+            _ensure_open_breakage(db, row, note)
+        else:
+            if was_broken:
+                done = (body.fix_note or "").strip()
+                if not done:
+                    raise HTTPException(status_code=400, detail="Contá qué se le hizo")
+                now = datetime.now()
+                _close_breakage(
+                    db,
+                    row,
+                    fix_note=done,
+                    picked_up_by=_actor_name(db, current_user),
+                    returned_at=now,
+                )
+                row.in_repair = False
+            row.is_broken = False
+            row.damage_note = None
     db.commit()
     return {"ok": True}
 
@@ -1201,7 +1299,7 @@ def send_transporte_to_repair(
     row = _get(db, transport_id)
     if row.kind != "auto":
         raise HTTPException(status_code=400, detail="Solo los autos van al taller así")
-    if _open_repair(db, row.id):
+    if row.in_repair:
         raise HTTPException(status_code=400, detail="Ya está en el taller")
     place = (body.place or "").strip()
     taken_by = (body.taken_by or "").strip()
@@ -1213,17 +1311,25 @@ def send_transporte_to_repair(
     if not reason:
         raise HTTPException(status_code=400, detail="Indicá por qué lo llevan")
     sent_at = _day_moment(body.sent_at, "La fecha en que lo llevaron")
-    repair = models.TransportRepair(
-        transport_id=row.id,
-        reason=reason,
-        place=place,
-        taken_by=taken_by,
-        sent_at=sent_at,
-    )
-    db.add(repair)
+    repair = _open_repair(db, row.id)
+    if repair:
+        repair.reason = reason
+        repair.place = place
+        repair.taken_by = taken_by
+        repair.sent_at = sent_at
+    else:
+        repair = models.TransportRepair(
+            transport_id=row.id,
+            reason=reason,
+            place=place,
+            taken_by=taken_by,
+            sent_at=sent_at,
+        )
+        db.add(repair)
     row.is_broken = True
     row.damage_note = reason
     row.in_repair = True
+    _close_open_use(db, row, sent_at)
     db.commit()
     db.refresh(repair)
     return _repair_out(repair)
@@ -1236,13 +1342,14 @@ def return_transporte_from_repair(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[dict, Depends(get_current_user)],
 ):
-    _admin(current_user)
     row = _get(db, transport_id)
     if row.kind != "auto":
         raise HTTPException(status_code=400, detail="Solo los autos vuelven del taller así")
     repair = _open_repair(db, row.id)
     if not repair:
-        raise HTTPException(status_code=400, detail="No hay un arreglo abierto")
+        if not (row.in_repair or row.is_broken):
+            raise HTTPException(status_code=400, detail="No hay un arreglo abierto")
+        repair = _ensure_open_breakage(db, row, row.damage_note or "Roto")
     picked_up_by = (body.picked_up_by or "").strip()
     fix_note = (body.fix_note or "").strip()
     if not picked_up_by:
@@ -1267,9 +1374,12 @@ def return_transporte_from_repair(
     repair.cost = cost
     repair.still_broken = still_broken
     row.in_repair = False
+    _close_open_use(db, row, returned_at)
+    db.flush()
     if still_broken:
         row.is_broken = True
         row.damage_note = repair.reason
+        _ensure_open_breakage(db, row, repair.reason)
     else:
         row.is_broken = False
         row.damage_note = None
@@ -1286,6 +1396,8 @@ def leave_transporte(
     current_user: Annotated[dict, Depends(get_current_user)],
 ):
     row = _get(db, transport_id)
+    if row.in_repair:
+        raise HTTPException(status_code=400, detail="Está en el taller")
     if _open_for(db, row.id):
         raise HTTPException(status_code=400, detail="Ya está afuera")
     person = (body.person or "").strip()
@@ -1356,6 +1468,8 @@ def return_transporte(
     current_user: Annotated[dict, Depends(get_current_user)],
 ):
     row = _get(db, transport_id)
+    if row.in_repair:
+        raise HTTPException(status_code=400, detail="Está en el taller: registrá que volvió del taller")
     use = _open_for(db, row.id)
     if not use:
         raise HTTPException(status_code=400, detail="Está en depósito")
@@ -1387,6 +1501,8 @@ def hand_over_transporte(
     current_user: Annotated[dict, Depends(get_current_user)],
 ):
     row = _get(db, transport_id)
+    if row.in_repair:
+        raise HTTPException(status_code=400, detail="Está en el taller: registrá que volvió del taller")
     use = _open_for(db, row.id)
     if not use:
         raise HTTPException(status_code=400, detail="Está en depósito")
