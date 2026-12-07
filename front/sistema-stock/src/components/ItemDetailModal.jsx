@@ -974,6 +974,9 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
   const [qtyUnit, setQtyUnit] = useState(null);
   const [qtyValue, setQtyValue] = useState("");
   const [qtyError, setQtyError] = useState("");
+  const [qtyStockEntry, setQtyStockEntry] = useState("ingreso");
+  const [qtyEntryNote, setQtyEntryNote] = useState("");
+  const [qtyEntryPerson, setQtyEntryPerson] = useState("");
   const [obras, setObras] = useState([]);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState(null);
@@ -1693,6 +1696,9 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                     onEditQuantity={(next) => {
                       setQtyValue(next.quantity == null ? "" : String(next.quantity));
                       setQtyError("");
+                      setQtyStockEntry("ingreso");
+                      setQtyEntryNote("");
+                      setQtyEntryPerson("");
                       setQtyUnit(next);
                     }}
                     returning={busy}
@@ -2199,7 +2205,9 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                     quantity: 0,
                     action: "add",
                     contents: [{ id: qtyUnit.id, quantity: next }],
-                    stock_entry: "ingreso",
+                    stock_entry: qtyStockEntry || "ingreso",
+                    entry_note: qtyEntryNote || undefined,
+                    entry_person: qtyEntryPerson || undefined,
                   });
                   setQtyUnit(null);
                   await reload();
@@ -2219,7 +2227,44 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                 value={qtyValue}
                 onChange={(e) => setQtyValue(e.target.value)}
               />
-              <div className="form-text">Cambia lo que hay en depósito. No crea otro código.</div>
+              <div className="form-text mb-3">Cambia lo que hay en depósito. No crea otro código.</div>
+              <div className="mb-3">
+                <label className="form-label fw-bold">Tipo de carga</label>
+                <select
+                  className="form-select"
+                  value={qtyStockEntry}
+                  onChange={(e) => setQtyStockEntry(e.target.value)}
+                  disabled={busy}
+                >
+                  <option value="ingreso">Ingreso (trajeron mercadería)</option>
+                  <option value="ajuste">Ajuste (corrección, poco registro)</option>
+                </select>
+                <div className="form-text">
+                  Si subís la cantidad, el ingreso aparece en el Historial.
+                </div>
+              </div>
+              {qtyStockEntry === "ingreso" && (
+                <>
+                  <div className="mb-3">
+                    <label className="form-label">Quién lo trajo (opcional)</label>
+                    <PersonPicker
+                      value={qtyEntryPerson}
+                      onChange={setQtyEntryPerson}
+                      disabled={busy}
+                    />
+                  </div>
+                  <div className="mb-3">
+                    <label className="form-label">Nota (opcional)</label>
+                    <input
+                      className="form-control"
+                      value={qtyEntryNote}
+                      onChange={(e) => setQtyEntryNote(e.target.value)}
+                      placeholder="Ej. pedí 100 y llegaron hoy"
+                      disabled={busy}
+                    />
+                  </div>
+                </>
+              )}
               {qtyError && <div className="alert alert-danger py-2 mt-3 mb-0">{qtyError}</div>}
             </div>
             <div className="modal-footer">

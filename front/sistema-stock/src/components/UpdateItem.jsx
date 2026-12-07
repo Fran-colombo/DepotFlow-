@@ -548,7 +548,9 @@ const UpdateItemModal = ({
         quantity: 0,
         action: "add",
         contents,
-        stock_entry: "ingreso",
+        stock_entry: updateData.stock_entry || "ingreso",
+        entry_note: updateData.entry_note || undefined,
+        entry_person: updateData.entry_person || undefined,
       });
       setSavedQuantities((prev) => {
         const next = { ...prev };
@@ -1629,44 +1631,43 @@ const UpdateItemModal = ({
                           Podés cargar varios códigos juntos y guardar una sola vez.
                         </div>
                       </div>
-                      {newPieces.length > 0 && (
+                      <div className="mb-3">
+                        <label className="form-label fw-bold">Tipo de carga:</label>
+                        <select
+                          className="form-select"
+                          value={updateData.stock_entry || "ingreso"}
+                          onChange={(e) =>
+                            setUpdateData({ ...updateData, stock_entry: e.target.value })
+                          }
+                        >
+                          <option value="ingreso">Ingreso (trajeron mercadería)</option>
+                          <option value="ajuste">Ajuste (corrección, poco registro)</option>
+                        </select>
+                        <div className="form-text">
+                          Si subís la cantidad de un código o agregás uno nuevo, el ingreso aparece en el Historial.
+                        </div>
+                      </div>
+                      {(updateData.stock_entry || "ingreso") === "ingreso" && (
                         <>
                           <div className="mb-3">
-                            <label className="form-label fw-bold">Tipo de carga:</label>
-                            <select
-                              className="form-select"
-                              value={updateData.stock_entry || "ingreso"}
-                              onChange={(e) =>
-                                setUpdateData({ ...updateData, stock_entry: e.target.value })
-                              }
-                            >
-                              <option value="ingreso">Ingreso (trajeron mercadería)</option>
-                              <option value="ajuste">Ajuste (corrección, poco registro)</option>
-                            </select>
+                            <label className="form-label">Quién lo trajo (opcional)</label>
+                            <PersonPicker
+                              value={updateData.entry_person || ""}
+                              onChange={(entry_person) => setUpdateData({ ...updateData, entry_person })}
+                              disabled={isLoading}
+                            />
                           </div>
-                          {(updateData.stock_entry || "ingreso") === "ingreso" && (
-                            <>
-                              <div className="mb-3">
-                                <label className="form-label">Quién lo trajo (opcional)</label>
-                                <PersonPicker
-                                  value={updateData.entry_person || ""}
-                                  onChange={(entry_person) => setUpdateData({ ...updateData, entry_person })}
-                                  disabled={isLoading}
-                                />
-                              </div>
-                              <div className="mb-3">
-                                <label className="form-label">Nota (opcional)</label>
-                                <input
-                                  className="form-control"
-                                  value={updateData.entry_note || ""}
-                                  onChange={(e) =>
-                                    setUpdateData({ ...updateData, entry_note: e.target.value })
-                                  }
-                                  placeholder="Ej. pedí 100 y llegaron hoy"
-                                />
-                              </div>
-                            </>
-                          )}
+                          <div className="mb-3">
+                            <label className="form-label">Nota (opcional)</label>
+                            <input
+                              className="form-control"
+                              value={updateData.entry_note || ""}
+                              onChange={(e) =>
+                                setUpdateData({ ...updateData, entry_note: e.target.value })
+                              }
+                              placeholder="Ej. pedí 100 y llegaron hoy"
+                            />
+                          </div>
                         </>
                       )}
                     </>
