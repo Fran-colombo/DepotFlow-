@@ -147,7 +147,8 @@ const RetirarItemModal = ({
   const [item, setItem] = useState(null);
   const [stockUnits, setStockUnits] = useState([]);
   const [innerQuantity, setInnerQuantity] = useState(false);
-  const [form, setForm] = useState({ amount: '', place: '', personWhoTook: '', code: '', scope: 'parcial', noReturn: false, note: '', inShed: false, occurredAt: todayKey(), viajeId: '', zone_id: '' });
+  const emptyForm = { amount: '', place: '', personWhoTook: '', code: '', scope: 'parcial', noReturn: false, note: '', inShed: false, discard: false, occurredAt: todayKey(), viajeId: '', zone_id: '' };
+  const [form, setForm] = useState(emptyForm);
   const [viajes, setViajes] = useState([]);
   const [retiredCodes, setRetiredCodes] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -158,11 +159,12 @@ const RetirarItemModal = ({
   const [obras, setObras] = useState([]);
 
   const selectedUnit = stockUnits.find((unit) => unit.code === form.code);
-  const inShed = Boolean(item?.is_consumable) && form.inShed;
+  const discarding = Boolean(item?.is_consumable) && form.discard;
+  const inShed = Boolean(item?.is_consumable) && form.inShed && !discarding;
 
   useEffect(() => {
     if (isOpen && itemId) {
-      setForm({ amount: '', place: '', personWhoTook: '', code: '', scope: 'parcial', noReturn: false, note: '', inShed: false, occurredAt: todayKey(), viajeId: '', zone_id: '' });
+      setForm({ ...emptyForm });
       setViajes([]);
       setRetiredCodes([]);
       setStockUnits([]);
@@ -223,7 +225,12 @@ const RetirarItemModal = ({
     setLoading(true);
     setError("");
     try {
-      if (!inShed && !form.place.trim()) {
+      if (discarding && !form.note.trim()) {
+        setError("Contá por qué se tira");
+        setLoading(false);
+        return;
+      }
+      if (!inShed && !discarding && !form.place.trim()) {
         setError("Elegí una obra");
         setLoading(false);
         return;
@@ -265,26 +272,27 @@ const RetirarItemModal = ({
       const result = await retirarItem({
         itemId,
         amount,
-        place: inShed ? "" : form.place,
+        place: inShed || discarding ? "" : form.place,
         ...(form.personWhoTook && { personWhoTook: form.personWhoTook }),
         ...(codes ? { codes } : {}),
         noReturn: Boolean(item?.is_consumable) || form.noReturn,
         ...(inShed ? { inShed: true } : {}),
+        ...(discarding ? { discard: true } : {}),
         ...(form.note.trim() ? { note: form.note.trim() } : {}),
-        ...(form.viajeId ? { viajeId: Number(form.viajeId) } : {}),
-        ...(!form.viajeId ? { occurredAt: form.occurredAt || todayKey() } : {}),
+        ...(!discarding && form.viajeId ? { viajeId: Number(form.viajeId) } : {}),
+        ...(!form.viajeId || discarding ? { occurredAt: form.occurredAt || todayKey() } : {}),
         ...(!item?.track_units && form.zone_id ? { zone_id: Number(form.zone_id) } : {}),
       });
       setRetiredCodes(result?.unit_codes || []);
-      setForm({ amount: '', place: '', personWhoTook: '', code: '', scope: 'parcial', noReturn: false, note: '', inShed: false, occurredAt: todayKey(), viajeId: '', zone_id: '' });
-      setRemitoDraft(inShed ? null : {
+      setForm({ ...emptyForm });
+      setRemitoDraft(inShed || discarding ? null : {
         item,
         amount,
         place: form.place,
         personWhoTook: form.personWhoTook || "Usuario actual",
       });
       onSuccess?.();
-      setFeedback({ type: "success", message: inShed ? "Quedó como usado en el galpón." : "Se retiró." });
+      setFeedback({ type: "success", message: discarding ? "Se tiró." : inShed ? "Quedó como usado en el galpón." : "Se retiró." });
     } catch (error) {
       setFeedback({
         type: "error",
@@ -371,8 +379,8 @@ const RetirarItemModal = ({
                         type="radio"
                         className="form-check-input"
                         name="retire-where"
-                        checked={!form.inShed}
-                        onChange={() => setForm({ ...form, inShed: false })}
+                        checked={!form.inShed && !form.discard}
+                        onChange={() => setForm({ ...form, inShed: false, discard: false })}
                       />
                       <label className="form-check-label" htmlFor="retire-to-obra">A una obra</label>
                     </div>
@@ -383,14 +391,25 @@ const RetirarItemModal = ({
                         className="form-check-input"
                         name="retire-where"
                         checked={form.inShed}
-                        onChange={() => setForm({ ...form, inShed: true })}
+                        onChange={() => setForm({ ...form, inShed: true, discard: false })}
                       />
                       <label className="form-check-label" htmlFor="retire-in-shed">Se usó en el galpón</label>
+                    </div>
+                    <div className="form-check">
+                      <input
+                        id="retire-discard"
+                        type="radio"
+                        className="form-check-input"
+                        name="retire-where"
+                        checked={form.discard}
+                        onChange={() => setForm({ ...form, inShed: false, discard: true, viajeId: "" })}
+                      />
+                      <label className="form-check-label" htmlFor="retire-discard">Se tira</label>
                     </div>
                   </div>
                 )}
 
-                {!inShed && (
+                {!inShed && !discarding && (
                 <div className="mb-3">
                   <label className="form-label">Obra de destino</label>
                   <ObraPicker
@@ -480,7 +499,7 @@ const RetirarItemModal = ({
                 )}
 
                 <div className="mb-3">
-                  <label className="form-label">{inShed ? "Quién lo usó" : "Quién lo retira"}</label>
+                  <label className="form-label">{discarding ? "Quién lo tira" : inShed ? "Quién lo usó" : "Quién lo retira"}</label>
                   <PersonPicker
                     value={form.personWhoTook}
                     onChange={(personWhoTook) => setForm({ ...form, personWhoTook })}
@@ -499,7 +518,7 @@ const RetirarItemModal = ({
                     <div className="form-text">Por defecto es hoy. Si el retiro fue ayer, cambiá el día.</div>
                   </div>
                 )}
-                {!inShed && viajes.length > 0 && (
+                {!inShed && !discarding && viajes.length > 0 && (
                   <div className="mb-3">
                     <label className="form-label">Sumar a este viaje</label>
                     <select
@@ -516,11 +535,11 @@ const RetirarItemModal = ({
                   </div>
                 )}
                 <div className="mb-3">
-                  <label className="form-label">{inShed ? "Para qué" : "Nota"}</label>
+                  <label className="form-label">{discarding ? "Por qué se tira" : inShed ? "Para qué" : "Nota"}</label>
                   <textarea
                     className="form-control"
                     rows="2"
-                    placeholder={inShed ? "Opcional, por ejemplo: cortar caños" : "Opcional"}
+                    placeholder={discarding ? "Obligatorio" : inShed ? "Opcional, por ejemplo: cortar caños" : "Opcional"}
                     value={form.note}
                     onChange={(e) => setForm({ ...form, note: e.target.value })}
                   />
@@ -545,6 +564,8 @@ const RetirarItemModal = ({
                         <span className="spinner-border spinner-border-sm me-2"></span>
                         Procesando...
                       </>
+                    ) : discarding ? (
+                      "Tirar"
                     ) : inShed ? (
                       "Marcar usado"
                     ) : (

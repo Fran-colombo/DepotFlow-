@@ -405,7 +405,8 @@ const PieceCard = ({
   });
   const visibleNotes = orderedNotes.slice(0, shownNotes);
   const canEditQty = isAdmin && inner && unit.status !== "consumida" && (place === "depot" || (unit.quantity || 0) === 0);
-  const canDiscard = Boolean(unit.is_broken) || unit.status === "fuera_de_servicio" || place === "repair";
+  const consumable = Boolean(item.is_consumable);
+  const canDiscard = Boolean(unit.is_broken) || unit.status === "fuera_de_servicio" || place === "repair" || (consumable && place === "depot");
   const canMoveShed = Boolean(onMoveShed) && place !== "repair" && (unit.status === "en_stock" || unit.status === "retirada");
   const hasBreaks = Array.isArray(unit.breaks) && unit.breaks.length > 0;
 
@@ -485,7 +486,11 @@ const PieceCard = ({
                   onNoVolvio && canReturn && { label: "No volvió", onClick: () => onNoVolvio(unit) },
                   onTransfer && { label: "Trasladar a otra obra", onClick: () => onTransfer(unit) },
                   canEditQty && { label: "Actualizar cantidad", onClick: () => onEditQuantity(unit) },
-                  canDiscard && { label: "Tirar", danger: true, onClick: () => onDiscard?.(unit) },
+                  canDiscard && {
+                    label: "Tirar",
+                    danger: true,
+                    onClick: () => (consumable && place === "depot" ? onRetire(unit, { discard: true }) : onDiscard?.(unit)),
+                  },
                   { divider: true },
                   { label: "Historial", onClick: () => onShowHistory(unit) },
                   hasBreaks && { label: "Ver roturas", onClick: () => setBreaksOpen(true) },
@@ -959,6 +964,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
   const [retireScope, setRetireScope] = useState("parcial");
   const [retireRepair, setRetireRepair] = useState(false);
   const [retireInShed, setRetireInShed] = useState(false);
+  const [retireDiscard, setRetireDiscard] = useState(false);
   const [returnFromRepair, setReturnFromRepair] = useState(false);
   const [repairFixed, setRepairFixed] = useState("");
   const [repairFix, setRepairFix] = useState("");
@@ -1259,7 +1265,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
 
   if (!isOpen || !item) return null;
 
-  const openRetire = (unit) => {
+  const openRetire = (unit, opts = {}) => {
     setPopupPlace("");
     setPopupPerson("");
     setPopupNote("");
@@ -1269,6 +1275,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
     setRetireScope("parcial");
     setRetireRepair(false);
     setRetireInShed(false);
+    setRetireDiscard(Boolean(opts.discard));
     setActionUnit({ unit, kind: "retire" });
   };
 
@@ -1288,18 +1295,24 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
     setActionUnit({ unit, kind: "return" });
   };
 
-  const retireUsedInShed = actionUnit?.kind === "retire" && consumable && retireInShed && !retireRepair;
+  const retireUsedInShed = actionUnit?.kind === "retire" && consumable && retireInShed && !retireRepair && !retireDiscard;
+  const throwingAway = actionUnit?.kind === "retire" && consumable && retireDiscard && !retireRepair;
 
   const handleRetiro = async () => {
     const unit = actionUnit?.unit;
     if (!unit) return;
     const inShed = retireUsedInShed;
-    if (!retireRepair && !inShed && !popupPlace.trim()) {
+    const discarding = throwingAway;
+    if (discarding && !popupNote.trim()) {
+      setPopupError("Contá por qué se tira");
+      return;
+    }
+    if (!retireRepair && !inShed && !discarding && !popupPlace.trim()) {
       setPopupError("Elegí una obra");
       return;
     }
     if (!popupPerson.trim()) {
-      setPopupError(inShed ? "Indicá quién lo usó" : "Indicá quién lo retira");
+      setPopupError(discarding ? "Indicá quién lo tira" : inShed ? "Indicá quién lo usó" : "Indicá quién lo retira");
       return;
     }
     const max = actionUnit.unit.available != null
@@ -1320,19 +1333,26 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
       await retirarItem({
         itemId: item.id,
         amount,
-        place: retireRepair ? REPAIR_PLACE : inShed ? "" : popupPlace.trim(),
+        place: retireRepair ? REPAIR_PLACE : inShed || discarding ? "" : popupPlace.trim(),
         personWhoTook: popupPerson.trim(),
         codes: [unit.code],
         noReturn: retireRepair ? false : consumable,
         repair: retireRepair,
         occurredAt: popupOccurredAt || todayKey(),
         ...(inShed ? { inShed: true } : {}),
+        ...(discarding ? { discard: true } : {}),
         ...(popupNote.trim() ? { note: popupNote.trim() } : {}),
       });
       setActionUnit(null);
       setFeedback({
         type: "success",
-        message: retireRepair ? "Se mandó a reparación." : inShed ? "Quedó como usado en el galpón." : "Se retiró.",
+        message: retireRepair
+          ? "Se mandó a reparación."
+          : discarding
+            ? "Se tiró."
+            : inShed
+              ? "Quedó como usado en el galpón."
+              : "Se retiró.",
       });
       await reload();
       onChanged?.();
@@ -1639,7 +1659,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                   <PieceCard
                     key={`${place}-${unit.id}`}
                     unit={unit}
-                    item={{ ...item, inner_quantity: innerQuantity, unit: measureUnit }}
+                    item={{ ...item, inner_quantity: innerQuantity, unit: measureUnit, is_consumable: consumable }}
                     place={place}
                     selectable={false}
                     selected={false}
@@ -2254,19 +2274,21 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
             <div className="modal-body">
               {actionUnit.kind === "retire" ? (
                 <>
-                  <div className="form-check mb-3">
-                    <input
-                      id="piece-retire-repair"
-                      type="checkbox"
-                      className="form-check-input"
-                      checked={retireRepair}
-                      onChange={(e) => setRetireRepair(e.target.checked)}
-                    />
-                    <label className="form-check-label" htmlFor="piece-retire-repair">
-                      Llevar a reparar
-                    </label>
-                    <div className="form-text">No es una obra. La pieza queda fuera de servicio.</div>
-                  </div>
+                  {!consumable && (
+                    <div className="form-check mb-3">
+                      <input
+                        id="piece-retire-repair"
+                        type="checkbox"
+                        className="form-check-input"
+                        checked={retireRepair}
+                        onChange={(e) => setRetireRepair(e.target.checked)}
+                      />
+                      <label className="form-check-label" htmlFor="piece-retire-repair">
+                        Llevar a reparar
+                      </label>
+                      <div className="form-text">No es una obra. La pieza queda fuera de servicio.</div>
+                    </div>
+                  )}
                   {!retireRepair && consumable && (
                     <div className="mb-3">
                       <div className="form-check">
@@ -2275,8 +2297,11 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                           type="radio"
                           className="form-check-input"
                           name="piece-retire-where"
-                          checked={!retireInShed}
-                          onChange={() => setRetireInShed(false)}
+                          checked={!retireInShed && !retireDiscard}
+                          onChange={() => {
+                            setRetireInShed(false);
+                            setRetireDiscard(false);
+                          }}
                         />
                         <label className="form-check-label" htmlFor="piece-retire-obra">A una obra</label>
                       </div>
@@ -2287,13 +2312,30 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                           className="form-check-input"
                           name="piece-retire-where"
                           checked={retireInShed}
-                          onChange={() => setRetireInShed(true)}
+                          onChange={() => {
+                            setRetireInShed(true);
+                            setRetireDiscard(false);
+                          }}
                         />
                         <label className="form-check-label" htmlFor="piece-retire-shed">Se usó en el galpón</label>
                       </div>
+                      <div className="form-check">
+                        <input
+                          id="piece-retire-discard"
+                          type="radio"
+                          className="form-check-input"
+                          name="piece-retire-where"
+                          checked={retireDiscard}
+                          onChange={() => {
+                            setRetireInShed(false);
+                            setRetireDiscard(true);
+                          }}
+                        />
+                        <label className="form-check-label" htmlFor="piece-retire-discard">Se tira</label>
+                      </div>
                     </div>
                   )}
-                  {!retireRepair && !retireUsedInShed && (
+                  {!retireRepair && !retireUsedInShed && !throwingAway && (
                     <div className="mb-3">
                       <label className="form-label">Obra de destino</label>
                       <ObraPicker obras={obras} value={popupPlace} onChange={setPopupPlace} />
@@ -2459,9 +2501,11 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                 <label className="form-label">
                   {actionUnit.kind !== "retire"
                     ? "Quién lo devuelve"
-                    : retireUsedInShed
-                      ? "Quién lo usó"
-                      : "Quién lo retira"}
+                    : throwingAway
+                      ? "Quién lo tira"
+                      : retireUsedInShed
+                        ? "Quién lo usó"
+                        : "Quién lo retira"}
                 </label>
                 <PersonPicker value={popupPerson} onChange={setPopupPerson} disabled={busy} />
               </div>
@@ -2480,11 +2524,11 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                 </div>
               )}
               <div className="mb-3">
-                <label className="form-label">{retireUsedInShed ? "Para qué" : "Nota"}</label>
+                <label className="form-label">{throwingAway ? "Por qué se tira" : retireUsedInShed ? "Para qué" : "Nota"}</label>
                 <textarea
                   className="form-control"
                   rows="2"
-                  placeholder={retireUsedInShed ? "Opcional, por ejemplo: cortar caños" : "Opcional"}
+                  placeholder={throwingAway ? "Obligatorio" : retireUsedInShed ? "Opcional, por ejemplo: cortar caños" : "Opcional"}
                   value={popupNote}
                   onChange={(e) => setPopupNote(e.target.value)}
                 />
@@ -2508,11 +2552,13 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                 {actionUnit.kind === "retire"
                   ? retireRepair
                     ? "Llevar a reparar"
-                    : retireUsedInShed
-                      ? "Marcar usado"
-                      : consumable
-                        ? "Retirar y marcar usada"
-                        : "Retirar"
+                    : throwingAway
+                      ? "Tirar"
+                      : retireUsedInShed
+                        ? "Marcar usado"
+                        : consumable
+                          ? "Retirar y marcar usada"
+                          : "Retirar"
                   : returnFromRepair
                     ? repairOutcome === "discard"
                       ? "Tirar"

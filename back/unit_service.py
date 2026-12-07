@@ -534,6 +534,7 @@ def sync_inner_depot(db: Session, item: models.Item) -> bool:
         return False
     from stock_reservation import consume_prepared_quantity, reserved_unit_quantity
 
+    db.flush()
     leftover = _inner_depot_total(db, item)
     actual = int(item.actualAmount or 0)
     gap = max(0, leftover - actual)

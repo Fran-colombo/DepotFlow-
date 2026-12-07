@@ -10,6 +10,7 @@ class RetiroDTO(BaseModel):
     noReturn: bool = False
     repair: bool = False
     inShed: bool = False
+    discard: bool = False
     note: Optional[str] = None
     occurredAt: Optional[str] = None
     viajeId: Optional[int] = None

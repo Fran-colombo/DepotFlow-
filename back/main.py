@@ -656,35 +656,31 @@ def update_item_by_id(
         if item.inner_quantity:
             if item_update.action == itemDTO.ActionEnum.rest and (item_update.quantity or 0) > 0:
                 raise ItemServiceError("Para sacar de una caja usá retirar")
+            before_total = int(item.totalAmount or 0)
             if item_update.contents:
                 set_inner_contents(db, item, item_update.contents)
             pieces = item_update.piece_names or []
             if pieces:
                 add_inner_boxes(db, item, pieces)
-            elif (item_update.quantity or 0) > 0:
+            elif (item_update.quantity or 0) > 0 and not item_update.contents:
                 raise ItemServiceError(
                     "Agregá una caja con su código, su nombre y cuántos hay adentro"
                 )
             if not item_update.renames and not item_update.contents and not pieces:
                 raise ItemServiceError("No hay cambios para guardar")
-            db.commit()
-            db.refresh(item)
-            if pieces:
-                added_qty = 0
-                for piece in pieces:
-                    try:
-                        added_qty += max(1, int(piece.quantity or 1))
-                    except (TypeError, ValueError):
-                        added_qty += 1
+            added = int(item.totalAmount or 0) - before_total
+            if added > 0:
                 _record_stock_entry(
                     db,
                     item,
-                    added_qty,
+                    added,
                     current_user,
                     item_update.stock_entry,
                     item_update.entry_note,
                     item_update.entry_person,
                 )
+            db.commit()
+            db.refresh(item)
             return {
                 "id": item.id,
                 "actualAmount": item.actualAmount,

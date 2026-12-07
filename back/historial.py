@@ -807,10 +807,20 @@ def _retirar_item(dto: retiroDTO.RetiroDTO, db, user_id: int, user_name: str):
 
     repair = bool(dto.repair)
     in_shed = bool(dto.inShed)
-    if in_shed:
-        if repair:
-            raise HTTPException(400, "Elegí reparar o usado en el galpón, no las dos")
-        if not category_is_consumable(db, item.category):
+    discarding = bool(getattr(dto, "discard", False))
+    consumable = category_is_consumable(db, item.category)
+    if int(bool(repair)) + int(bool(in_shed)) + int(bool(discarding)) > 1:
+        raise HTTPException(400, "Elegí una sola cosa: obra, usado en el galpón o tirar")
+    if repair and consumable:
+        raise HTTPException(400, "Los insumos no van a reparar: tiralos")
+    if discarding:
+        if not consumable:
+            raise HTTPException(400, "Las herramientas se tiran desde Movimientos, si están rotas o en el taller")
+        if not (dto.note or "").strip():
+            raise HTTPException(400, "Contá por qué se tira")
+        dto.place = "Tirado"
+    elif in_shed:
+        if not consumable:
             raise HTTPException(400, "Solo los insumos que se gastan se marcan usados en el galpón")
         dto.place = item.shed.name if item.shed and item.shed.name else "Galpón"
     elif repair:
@@ -847,7 +857,7 @@ def _retirar_item(dto: retiroDTO.RetiroDTO, db, user_id: int, user_name: str):
 
     viaje = None
     if dto.viajeId:
-        if in_shed or repair:
+        if in_shed or repair or discarding:
             raise HTTPException(400, "Este viaje es de una obra")
         viaje = _load_viaje(db, dto.viajeId, "retiro")
         dto.place = viaje.place
@@ -856,7 +866,7 @@ def _retirar_item(dto: retiroDTO.RetiroDTO, db, user_id: int, user_name: str):
     else:
         moment = _occurred_at(dto.occurredAt)
 
-    no_return = in_shed or ((category_is_consumable(db, item.category) or bool(dto.noReturn)) and not repair)
+    no_return = in_shed or discarding or ((consumable or bool(dto.noReturn)) and not repair)
     units = []
     unit_amounts = None
     if force_quantity and not item.track_units:
@@ -892,7 +902,12 @@ def _retirar_item(dto: retiroDTO.RetiroDTO, db, user_id: int, user_name: str):
         except ItemServiceError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message)
     
-    action = models.ActionEnum.uso_galpon if in_shed else models.ActionEnum.retiro
+    if discarding:
+        action = models.ActionEnum.descarte
+    elif in_shed:
+        action = models.ActionEnum.uso_galpon
+    else:
+        action = models.ActionEnum.retiro
     if no_return:
         item.actualAmount -= dto.amount
         item.totalAmount -= dto.amount

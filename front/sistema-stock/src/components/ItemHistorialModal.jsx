@@ -105,6 +105,7 @@ const ItemHistorialModal = ({ itemId, isOpen, onClose }) => {
                       <th>Pieza</th>
                       <th>Lugar</th>
                       <th>Persona</th>
+                      <th>Nota</th>
                       <th className="text-end">Cantidad</th>
                     </tr>
                   </thead>
@@ -135,14 +136,20 @@ const ItemHistorialModal = ({ itemId, isOpen, onClose }) => {
                               "—"
                             )}
                           </td>
-                          <td>{row.place || "—"}</td>
+                          <td>
+                            <div>{row.place || "—"}</div>
+                            {row.action === "descarte" && !row.note ? (
+                              <div className="small text-secondary">Se tiró</div>
+                            ) : null}
+                          </td>
                           <td>{row.personWhoTook || row.userName || "—"}</td>
+                          <td>{row.note || "—"}</td>
                           <td className="text-end">{row.amountRetired ?? "—"}</td>
                         </tr>
                       ))
                     ) : (
                       <tr>
-                        <td colSpan="6" className="text-center text-muted py-4">
+                        <td colSpan="7" className="text-center text-muted py-4">
                           No hay movimientos registrados
                         </td>
                       </tr>
