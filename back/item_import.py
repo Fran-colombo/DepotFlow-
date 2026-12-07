@@ -90,6 +90,7 @@ def record_carga(
     note: str = None,
     hide_from_historial: bool = False,
     occurred_at: datetime = None,
+    commit: bool = True,
 ):
     user_id = current_user["user_id"]
     try:
@@ -112,7 +113,9 @@ def record_carga(
         hideFromHistorial=bool(hide_from_historial),
     )
     db.add(history)
-    db.commit()
+    db.flush()
+    if commit:
+        db.commit()
     return history
 
 

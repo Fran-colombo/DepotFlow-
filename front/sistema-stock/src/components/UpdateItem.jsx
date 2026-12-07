@@ -548,6 +548,7 @@ const UpdateItemModal = ({
         quantity: 0,
         action: "add",
         contents,
+        stock_entry: "ingreso",
       });
       setSavedQuantities((prev) => {
         const next = { ...prev };
@@ -756,7 +757,7 @@ const UpdateItemModal = ({
             ...(boxes.length ? { piece_names: boxes } : {}),
             ...(contents.length ? { contents } : {}),
             ...(renames.length ? { renames } : {}),
-            ...(boxes.length
+            ...((boxes.length || contents.length)
               ? {
                   stock_entry: updateData.stock_entry || "ingreso",
                   entry_note: updateData.entry_note || undefined,

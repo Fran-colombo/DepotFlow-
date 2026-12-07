@@ -517,15 +517,16 @@ def mark_inner_used_if_empty(db: Session, unit: models.ItemUnit):
 
 
 def _inner_depot_total(db: Session, item: models.Item) -> int:
-    total = (
-        db.query(func.coalesce(func.sum(models.ItemUnit.quantity), 0))
+    db.flush()
+    units = (
+        db.query(models.ItemUnit)
         .filter(
             models.ItemUnit.item_id == item.id,
             models.ItemUnit.status.notin_([STATUS_CONSUMIDA, STATUS_TIRADA]),
         )
-        .scalar()
+        .all()
     )
-    return int(total or 0)
+    return sum(int(unit.quantity or 0) for unit in units)
 
 
 def sync_inner_depot(db: Session, item: models.Item) -> bool:
@@ -584,11 +585,13 @@ def sync_inner_depot(db: Session, item: models.Item) -> bool:
     return changed
 
 
-def set_inner_contents(db: Session, item: models.Item, contents) -> None:
+def set_inner_contents(db: Session, item: models.Item, contents) -> tuple[int, dict]:
     if not item.inner_quantity:
         raise ItemServiceError("Esta subcategoría no guarda cantidad dentro del código")
     from stock_reservation import consume_prepared_quantity
 
+    added = 0
+    added_by_unit = {}
     for row in contents or []:
         unit = (
             db.query(models.ItemUnit)
@@ -604,6 +607,10 @@ def set_inner_contents(db: Session, item: models.Item, contents) -> None:
         previous = int(unit.quantity or 0)
         next_qty = int(row.quantity)
         unit.quantity = next_qty
+        gained = next_qty - previous
+        if gained > 0:
+            added += gained
+            added_by_unit[unit.id] = gained
         dropped = previous - next_qty
         if dropped > 0:
             consume_prepared_quantity(db, item_id=item.id, unit_id=unit.id, amount=dropped)
@@ -615,7 +622,12 @@ def set_inner_contents(db: Session, item: models.Item, contents) -> None:
             unit.status = STATUS_EN_STOCK
             unit.consumed_at = None
         align_depot_zones(db, unit, item)
+    if added > 0:
+        item.actualAmount = int(item.actualAmount or 0) + added
+        item.totalAmount = int(item.totalAmount or 0) + added
+    db.flush()
     sync_inner_depot(db, item)
+    return added, added_by_unit
 
 
 def add_inner_boxes(db: Session, item: models.Item, pieces) -> list:

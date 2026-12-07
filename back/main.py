@@ -448,11 +448,20 @@ def _item_shed_place(item) -> str:
     return ""
 
 
-def _record_stock_entry(db, item, quantity: int, current_user: dict, stock_entry: Optional[str], entry_note: Optional[str], entry_person: Optional[str]):
+def _record_stock_entry(
+    db,
+    item,
+    quantity: int,
+    current_user: dict,
+    stock_entry: Optional[str],
+    entry_note: Optional[str],
+    entry_person: Optional[str],
+    commit: bool = True,
+):
     if quantity is None or int(quantity) <= 0:
-        return
+        return None
     mode = _stock_entry_mode(stock_entry)
-    record_carga(
+    return record_carga(
         db,
         item,
         int(quantity),
@@ -461,6 +470,7 @@ def _record_stock_entry(db, item, quantity: int, current_user: dict, stock_entry
         _item_shed_place(item),
         note=entry_note,
         hide_from_historial=(mode == "ajuste"),
+        commit=commit,
     )
 
 
@@ -640,7 +650,7 @@ def update_item_by_id(
             detail="Solo los administradores pueden cambiar la cantidad de un código",
         )
 
-    from unit_service import add_inner_boxes, normalize_code, rename_unit, set_inner_contents
+    from unit_service import add_inner_boxes, link_history_units, normalize_code, rename_unit, set_inner_contents
 
     try:
         for row in item_update.renames or []:
@@ -657,28 +667,48 @@ def update_item_by_id(
             if item_update.action == itemDTO.ActionEnum.rest and (item_update.quantity or 0) > 0:
                 raise ItemServiceError("Para sacar de una caja usá retirar")
             before_total = int(item.totalAmount or 0)
+            contents_added = 0
+            added_by_unit = {}
             if item_update.contents:
-                set_inner_contents(db, item, item_update.contents)
+                contents_added, added_by_unit = set_inner_contents(db, item, item_update.contents)
             pieces = item_update.piece_names or []
+            new_units = []
             if pieces:
-                add_inner_boxes(db, item, pieces)
+                new_units = add_inner_boxes(db, item, pieces)
+                for unit in new_units:
+                    added_by_unit[unit.id] = int(unit.quantity or 0)
             elif (item_update.quantity or 0) > 0 and not item_update.contents:
                 raise ItemServiceError(
                     "Agregá una caja con su código, su nombre y cuántos hay adentro"
                 )
             if not item_update.renames and not item_update.contents and not pieces:
                 raise ItemServiceError("No hay cambios para guardar")
+            boxes_added = sum(int(unit.quantity or 0) for unit in new_units)
+            expected = contents_added + boxes_added
             added = int(item.totalAmount or 0) - before_total
+            if added < expected:
+                gap = expected - added
+                item.actualAmount = int(item.actualAmount or 0) + gap
+                item.totalAmount = int(item.totalAmount or 0) + gap
+                added = expected
             if added > 0:
-                _record_stock_entry(
+                history = _record_stock_entry(
                     db,
                     item,
                     added,
                     current_user,
-                    item_update.stock_entry,
+                    item_update.stock_entry or "ingreso",
                     item_update.entry_note,
                     item_update.entry_person,
+                    commit=False,
                 )
+                if history is not None and added_by_unit:
+                    units = (
+                        db.query(models.ItemUnit)
+                        .filter(models.ItemUnit.id.in_(list(added_by_unit.keys())))
+                        .all()
+                    )
+                    link_history_units(db, history.id, units, added_by_unit)
             db.commit()
             db.refresh(item)
             return {

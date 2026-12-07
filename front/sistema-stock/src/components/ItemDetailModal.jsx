@@ -2199,6 +2199,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                     quantity: 0,
                     action: "add",
                     contents: [{ id: qtyUnit.id, quantity: next }],
+                    stock_entry: "ingreso",
                   });
                   setQtyUnit(null);
                   await reload();
