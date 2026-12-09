@@ -24,7 +24,7 @@ from PIL import Image
 from reportlab.lib.units import cm
 
 import pytz
-from item_categories import category_is_consumable
+from item_categories import category_is_consumable, category_is_repairable
 from item_images import stored_image_path
 from obras import require_active_obra
 from item_service import ItemServiceError, item_unplaced_amount
@@ -811,8 +811,8 @@ def _retirar_item(dto: retiroDTO.RetiroDTO, db, user_id: int, user_name: str):
     consumable = category_is_consumable(db, item.category)
     if int(bool(repair)) + int(bool(in_shed)) + int(bool(discarding)) > 1:
         raise HTTPException(400, "Elegí una sola cosa: obra, usado en el galpón o tirar")
-    if repair and consumable:
-        raise HTTPException(400, "Los insumos no van a reparar: tiralos")
+    if repair and (consumable or not category_is_repairable(db, item.category)):
+        raise HTTPException(400, "Esto no se lleva a reparar. Si no sirve, se tira")
     if discarding:
         if not consumable:
             raise HTTPException(400, "Las herramientas se tiran desde Movimientos, si están rotas o en el taller")

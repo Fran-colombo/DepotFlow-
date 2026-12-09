@@ -15,6 +15,7 @@ class CategoryWriteDTO(BaseModel):
     name: str
     label: Optional[str] = None
     is_consumable: bool = False
+    is_repairable: bool = False
     unit: Optional[str] = "unidad"
     hint: Optional[str] = None
     active: Optional[bool] = None
@@ -97,6 +98,7 @@ def create_category(
         sort_order=(last.sort_order + 1) if last else 0,
         active=True if payload.active is None else bool(payload.active),
         is_consumable=bool(payload.is_consumable),
+        is_repairable=bool(payload.is_repairable) and not bool(payload.is_consumable),
         unit=_clean_unit(payload.unit),
         hint=_clean_hint(payload.hint),
     )
@@ -129,6 +131,7 @@ def update_category(
     category.name = name
     category.label = label
     category.is_consumable = bool(payload.is_consumable)
+    category.is_repairable = bool(payload.is_repairable) and not category.is_consumable
     category.unit = _clean_unit(payload.unit)
     category.hint = _clean_hint(payload.hint)
     if payload.active is not None:

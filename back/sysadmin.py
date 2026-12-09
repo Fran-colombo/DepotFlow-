@@ -96,6 +96,7 @@ COLUMN_LABELS = {
     "label": "Etiqueta",
     "sort_order": "Orden",
     "is_consumable": "No vuelve",
+    "is_repairable": "Se lleva a reparar",
     "unit": "Unidad",
     "hint": "Qué entra",
     "seed_key": "Clave interna",

@@ -2,7 +2,13 @@ import { useEffect, useState } from "react";
 import { createCategory, getAdminCategories, updateCategory } from "../api/categories";
 import Dashboard from "./Dashboard";
 
-const emptyForm = { name: "", label: "", is_consumable: false, unit: "unidad", hint: "" };
+const emptyForm = { name: "", label: "", is_consumable: false, is_repairable: false, unit: "unidad", hint: "" };
+
+function behaviorLabel(category) {
+  if (category.is_consumable) return "No espera devolución";
+  if (category.is_repairable) return "Puede volver · se puede llevar a reparar";
+  return "Puede volver";
+}
 
 function UnitFields({ idPrefix, form, setForm }) {
   return (
@@ -70,6 +76,7 @@ const CategoriesPage = () => {
       name: category.name,
       label: category.label,
       is_consumable: Boolean(category.is_consumable),
+      is_repairable: Boolean(category.is_repairable) && !category.is_consumable,
       unit: category.unit || "unidad",
       hint: category.hint || "",
       active: category.active,
@@ -86,6 +93,7 @@ const CategoriesPage = () => {
         name: form.name.trim(),
         label: (form.label || form.name).trim(),
         is_consumable: Boolean(form.is_consumable),
+        is_repairable: Boolean(form.is_repairable) && !form.is_consumable,
         unit: form.unit || "unidad",
         hint: form.hint || "",
       });
@@ -109,6 +117,7 @@ const CategoriesPage = () => {
         name: editForm.name.trim(),
         label: (editForm.label || editForm.name).trim(),
         is_consumable: Boolean(editForm.is_consumable),
+        is_repairable: Boolean(editForm.is_repairable) && !editForm.is_consumable,
         unit: editForm.unit || "unidad",
         hint: editForm.hint || "",
         active: editing.active !== false,
@@ -134,6 +143,9 @@ const CategoriesPage = () => {
         name: category.name,
         label: category.label,
         is_consumable: category.is_consumable,
+        is_repairable: Boolean(category.is_repairable) && !category.is_consumable,
+        unit: category.unit || "unidad",
+        hint: category.hint || "",
         active: nextActive,
       });
       setPendingToggle(null);
@@ -171,19 +183,37 @@ const CategoriesPage = () => {
             placeholder="Si queda vacía, se usa el nombre"
           />
         </div>
-        <div className="col-md-2">
+        <div className="col-12">
           <div className="form-check mb-2">
             <input
               id="category-consumable"
               type="checkbox"
               className="form-check-input"
               checked={Boolean(form.is_consumable)}
-              onChange={(e) => setForm({ ...form, is_consumable: e.target.checked })}
+              onChange={(e) => setForm({
+                ...form,
+                is_consumable: e.target.checked,
+                is_repairable: e.target.checked ? false : form.is_repairable,
+              })}
             />
             <label className="form-check-label" htmlFor="category-consumable">
               No vuelve
             </label>
             <div className="form-text">Insumo, grifería, inodoro o bidet: al retirarlo queda usado.</div>
+          </div>
+          <div className="form-check">
+            <input
+              id="category-repairable"
+              type="checkbox"
+              className="form-check-input"
+              checked={Boolean(form.is_repairable) && !form.is_consumable}
+              disabled={Boolean(form.is_consumable)}
+              onChange={(e) => setForm({ ...form, is_repairable: e.target.checked })}
+            />
+            <label className="form-check-label" htmlFor="category-repairable">
+              Se puede llevar a reparar
+            </label>
+            <div className="form-text">Solo máquinas y herramientas que se arreglan. Guantes y lo que se gasta no.</div>
           </div>
         </div>
         <div className="col-12 col-md-8">
@@ -210,7 +240,7 @@ const CategoriesPage = () => {
                 <div className="fw-semibold">{category.name}</div>
                 <div className="app-muted small">{category.label}</div>
                 <div className="small mt-1">
-                  {category.is_consumable ? "No espera devolución" : "Puede volver"}
+                  {behaviorLabel(category)}
                   {category.unit === "metro" ? " · metros" : ""}
                 </div>
                 <div className="small mb-2">{category.active ? "Activa" : "Inactiva"}</div>
@@ -253,7 +283,7 @@ const CategoriesPage = () => {
                     <td>{category.name}</td>
                     <td>{category.label}</td>
                     <td>
-                      {category.is_consumable ? "No espera devolución" : "Puede volver"}
+                      {behaviorLabel(category)}
                       {category.unit === "metro" ? " · metros" : ""}
                     </td>
                     <td>{category.active ? "Activa" : "Inactiva"}</td>
@@ -328,12 +358,30 @@ const CategoriesPage = () => {
                     type="checkbox"
                     className="form-check-input"
                     checked={Boolean(editForm.is_consumable)}
-                    onChange={(e) => setEditForm({ ...editForm, is_consumable: e.target.checked })}
+                    onChange={(e) => setEditForm({
+                      ...editForm,
+                      is_consumable: e.target.checked,
+                      is_repairable: e.target.checked ? false : editForm.is_repairable,
+                    })}
                   />
                   <label className="form-check-label" htmlFor="edit-category-consumable">
                     No vuelve
                   </label>
                   <div className="form-text">Insumo, grifería, inodoro o bidet: al retirarlo queda usado.</div>
+                </div>
+                <div className="form-check mt-3">
+                  <input
+                    id="edit-category-repairable"
+                    type="checkbox"
+                    className="form-check-input"
+                    checked={Boolean(editForm.is_repairable) && !editForm.is_consumable}
+                    disabled={Boolean(editForm.is_consumable)}
+                    onChange={(e) => setEditForm({ ...editForm, is_repairable: e.target.checked })}
+                  />
+                  <label className="form-check-label" htmlFor="edit-category-repairable">
+                    Se puede llevar a reparar
+                  </label>
+                  <div className="form-text">Solo máquinas y herramientas que se arreglan. Guantes y lo que se gasta no.</div>
                 </div>
                 <UnitFields idPrefix="edit-category" form={editForm} setForm={setEditForm} />
                 {popupError && <div className="alert alert-danger py-2 mt-3 mb-0">{popupError}</div>}

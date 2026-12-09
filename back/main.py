@@ -58,7 +58,7 @@ import sysadmin
 import transportes
 import reports
 import preparados
-from item_categories import category_is_consumable, category_units_by_name, normalize_lookup, seed_categories
+from item_categories import category_is_consumable, category_is_repairable, category_units_by_name, normalize_lookup, seed_categories
 from pydantic import BaseModel
 from observations import add_unit_observation
 from search_text import search_matches, search_rank, search_terms, search_tokens
@@ -295,6 +295,13 @@ def read_items(
             normalize_lookup(category.name)
             for category in db.query(models.Category).filter(models.Category.is_consumable == True).all()
         }
+        repairable_keys = {
+            normalize_lookup(category.name)
+            for category in db.query(models.Category).filter(
+                models.Category.is_repairable == True,
+                models.Category.is_consumable == False,
+            ).all()
+        }
         unit_by_category = category_units_by_name(db)
         from unit_service import sync_inner_depot
         healed = False
@@ -321,6 +328,9 @@ def read_items(
             dto.track_units = bool(item.track_units)
             dto.inner_quantity = bool(item.inner_quantity)
             dto.is_consumable = normalize_lookup(item.category) in consumable_keys
+            dto.is_repairable = (
+                normalize_lookup(item.category) in repairable_keys and not dto.is_consumable
+            )
             dto.unit = unit_by_category.get(normalize_lookup(item.category), "unidad")
             data.append(dto)
 
@@ -875,6 +885,7 @@ def get_item_details(
             "code_prefix": item.code_prefix,
         }
         item_data["is_consumable"] = category_is_consumable(db, item.category)
+        item_data["is_repairable"] = category_is_repairable(db, item.category)
         item_data["unit"] = category_units_by_name(db).get(normalize_lookup(item.category), "unidad")
         item_data["missing_amount"] = item_unplaced_amount(db, item)
         item_data["depot_zones"] = places_by_item_ids(db, [item]).get(item.id) or []
@@ -1774,6 +1785,7 @@ def list_item_units(
         "track_units": bool(item.track_units),
         "inner_quantity": bool(item.inner_quantity),
         "is_consumable": category_is_consumable(db, item.category),
+        "is_repairable": category_is_repairable(db, item.category),
         "unit": category_units_by_name(db).get(normalize_lookup(item.category), "unidad"),
         "missing_amount": item_unplaced_amount(db, item),
         "units": payload,

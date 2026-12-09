@@ -13,11 +13,13 @@ SEED_CATEGORIES = [
     {
         "value": "Maquinas y herramientas eléctricas de mano",
         "label": "Maq. y herramientas eléctricas de mano",
+        "is_repairable": True,
     },
     {"value": "Prolongación", "label": "Prolongación"},
     {
         "value": "Maquinas y herramientas eléctricas de obra",
         "label": "Maq. y herramientas eléctricas de obra",
+        "is_repairable": True,
     },
     {"value": "Herramientas de obra general", "label": "Herramientas de obra general"},
     {"value": "Encofrados", "label": "Encofrados"},
@@ -66,6 +68,7 @@ def seed_categories(db: Session) -> None:
                 sort_order=index,
                 active=True,
                 is_consumable=bool(category.get("is_consumable")),
+                is_repairable=bool(category.get("is_repairable")) and not bool(category.get("is_consumable")),
                 seed_key=seed_key,
             )
         )
@@ -116,6 +119,18 @@ def category_is_consumable(db: Session, name: str) -> bool:
     return key == normalize_lookup("Materiales consumibles")
 
 
+def category_is_repairable(db: Session, name: str) -> bool:
+    if category_is_consumable(db, name):
+        return False
+    key = normalize_lookup(name)
+    if not key:
+        return False
+    for category in db.query(models.Category).all():
+        if normalize_lookup(category.name) == key:
+            return bool(category.is_repairable)
+    return False
+
+
 def category_payload(category: models.Category) -> dict:
     return {
         "id": category.id,
@@ -124,6 +139,7 @@ def category_payload(category: models.Category) -> dict:
         "sort_order": category.sort_order,
         "active": bool(category.active),
         "is_consumable": bool(category.is_consumable),
+        "is_repairable": bool(category.is_repairable) and not bool(category.is_consumable),
         "unit": clean_unit(getattr(category, "unit", None) or "unidad") or "unidad",
         "hint": (category.hint or "").strip(),
     }

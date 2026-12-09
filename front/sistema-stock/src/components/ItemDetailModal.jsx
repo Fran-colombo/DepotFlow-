@@ -948,6 +948,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
   const [codeFilter, setCodeFilter] = useState(focusCode || "");
   const [trackUnits, setTrackUnits] = useState(false);
   const [consumable, setConsumable] = useState(false);
+  const [repairable, setRepairable] = useState(false);
   const [missingAmount, setMissingAmount] = useState(0);
   const [depotZones, setDepotZones] = useState([]);
   const [showUnplaced, setShowUnplaced] = useState(false);
@@ -1076,6 +1077,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
         setUnits(next);
         setTrackUnits(Boolean(data.track_units));
         setConsumable(Boolean(data.is_consumable));
+        setRepairable(Boolean(data.is_repairable));
         setInnerQuantity(Boolean(data.inner_quantity));
         setMissingAmount(Number(data.missing_amount) || 0);
         if (data.unit) setMeasureUnit(data.unit);
@@ -1136,6 +1138,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
     setCodeFilter(focusCode || "");
     setTrackUnits(Boolean(item.track_units));
     setConsumable(Boolean(item.is_consumable));
+    setRepairable(Boolean(item.is_repairable));
     setInnerQuantity(Boolean(item.inner_quantity));
     setMeasureUnit(item.unit || "unidad");
     setPiecePrefixChoice(item.code_prefix || "");
@@ -1152,6 +1155,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
         setUnits(data.units || []);
         setTrackUnits(Boolean(data.track_units));
         setConsumable(Boolean(data.is_consumable));
+        setRepairable(Boolean(data.is_repairable));
         setInnerQuantity(Boolean(data.inner_quantity ?? item.inner_quantity));
         setMissingAmount(Number(data.missing_amount) || 0);
         if (data.unit) setMeasureUnit(data.unit);
@@ -2320,7 +2324,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
             <div className="modal-body">
               {actionUnit.kind === "retire" ? (
                 <>
-                  {!consumable && (
+                  {repairable && (
                     <div className="form-check mb-3">
                       <input
                         id="piece-retire-repair"

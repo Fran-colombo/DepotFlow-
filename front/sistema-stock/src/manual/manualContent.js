@@ -103,7 +103,7 @@ export const MANUAL_SECTIONS = [
           ] },
           { type: "p", text: "En una herramienta con código podés tildar **No vuelve al depósito** al retirar, si ya sabés que no va a volver." },
           { type: "p", text: "Si un insumo se gasta en el mismo galpón, por ejemplo discos para cortar algo ahí, en Retirar elegí **Se usó en el galpón** en vez de una obra. Baja del stock, queda Usado y en el Historial aparece como **Usado en el galpón**, con quién lo usó y para qué." },
-          { type: "p", text: "Un guante, un overol o cualquier insumo que no se arregla no tiene **Llevar a reparar**. En Retirar elegí **Se tira**, escribí **por qué** y queda en el Historial como **Tirado**." },
+          { type: "p", text: "Un guante, un overol o cualquier cosa que no se arregla no tiene **Llevar a reparar**. Queda en el depósito hasta que se usa. Si está roto, en Retirar elegí **Se tira**, escribí **por qué** y queda en el Historial como **Tirado**. Esa opción solo aparece en las categorías marcadas como **Se puede llevar a reparar**, por ejemplo las máquinas eléctricas." },
           { type: "p", text: "Si puede volver, aunque a veces se gaste, se pierda o se rompa, se retira como herramienta. El retiro no cambia. Lo que vuelve se devuelve, en parte o todo. Lo que no volvió se cierra después con **No volvió**, eligiendo si se usó en la obra, se gastó, se perdió o se rompió." },
           { type: "p", text: "Por ejemplo, los anafes que se llevan a probar salen como herramienta. Si vuelven, se devuelven. Si se quedaron instalados o se usaron, se cierran con **No volvió: se usó en la obra**." },
           { type: "p", text: "Los discos se retiran como herramienta. Si salen 5 y vuelven 2, esos 2 se devuelven y los otros 3 se cierran con **No volvió: se gastó**. Si la categoría fuera insumo, los 2 no podrían volver." },
@@ -607,7 +607,7 @@ export const MANUAL_SECTIONS = [
         body: [
           { type: "steps", items: [
             "En la sección **En depósito**, abrí **Movimientos** en la pieza y elegí **Retirar**.",
-            "Si es una **herramienta** y se va a arreglar, tildá **Llevar a reparar**. En un **insumo** esa opción no aparece.",
+            "Si la categoría se puede llevar a reparar (máquinas y herramientas eléctricas) y se va a arreglar, tildá **Llevar a reparar**. En un guante, un insumo o cualquier categoría sin esa marca, esa opción no aparece.",
             "Si no, elegí la **Obra de destino**. En un insumo también podés elegir **Se usó en el galpón** o **Se tira**.",
             "Si es una caja, elegí **Parcial** (y cuánto) o **Total**.",
             "Elegí **Quién lo retira** (obligatorio) y, si querés, una **Nota**. Si se tira, la nota es el **por qué** y es obligatoria.",

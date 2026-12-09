@@ -533,6 +533,25 @@ def ensure_inventory_schema():
         with engine.begin() as conn:
             conn.execute(text("ALTER TABLE categories ADD COLUMN hint VARCHAR"))
 
+    if _column_exists("categories", "id") and not _column_exists("categories", "is_repairable"):
+        with engine.begin() as conn:
+            conn.execute(text(
+                "ALTER TABLE categories ADD COLUMN is_repairable BOOLEAN NOT NULL DEFAULT 0"
+            ))
+            conn.execute(text("""
+                UPDATE categories SET is_repairable = 1
+                WHERE lower(name) IN (
+                    'maquinas y herramientas eléctricas de mano',
+                    'maquinas y herramientas electricas de mano',
+                    'maquinas y herramientas eléctricas de obra',
+                    'maquinas y herramientas electricas de obra'
+                )
+                OR seed_key IN (
+                    'maquinas y herramientas electricas de mano',
+                    'maquinas y herramientas electricas de obra'
+                )
+            """))
+
     with engine.begin() as conn:
         conn.execute(text("""
             CREATE TABLE IF NOT EXISTS viajes (
