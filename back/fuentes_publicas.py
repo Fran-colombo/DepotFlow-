@@ -62,8 +62,14 @@ def _bosch_hits(query: str) -> list[dict]:
         response = client.get(BOSCH_SEARCH, params={"q": query})
         response.raise_for_status()
         text = response.text
+        final = str(response.url).split("?")[0]
     found = []
     seen = set()
+    if "/products/" in final:
+        title = _og_title(text)
+        if title:
+            seen.add(final)
+            found.append({"titulo": title, "url": final})
     for url, title in PRODUCT_RE.findall(text):
         clean_url = html.unescape(url).split("?")[0]
         clean_title = " ".join(html.unescape(title).split())
@@ -72,6 +78,56 @@ def _bosch_hits(query: str) -> list[dict]:
         seen.add(clean_url)
         found.append({"titulo": clean_title, "url": clean_url})
     return found
+
+
+def _og_title(text: str) -> str:
+    match = re.search(r'property="og:title"\s+content="([^"]+)"', text or "", flags=re.I)
+    if not match:
+        match = re.search(r'content="([^"]+)"\s+property="og:title"', text or "", flags=re.I)
+    if not match:
+        return ""
+    title = " ".join(html.unescape(match.group(1)).split())
+    return title.split("|", 1)[0].strip()
+
+
+def _code_key(value: str) -> str:
+    return "".join(ch for ch in (value or "").upper() if ch.isalnum())
+
+
+def _url_has_code(url: str, code: str) -> bool:
+    if not code or len(code) < 5:
+        return False
+    slug = html.unescape(url or "").split("?")[0].rstrip("/").rsplit("/", 1)[-1].upper()
+    return slug == code or slug.endswith("-" + code)
+
+
+def _elegir_bosch(model_name: str, commercial: str) -> list[dict]:
+    """El código de pedido no está en el título: Bosch redirige a la ficha y el número queda en la URL."""
+    model_text = " ".join((model_name or "").split())
+    code_text = " ".join((commercial or "").split())
+    queries = []
+    for text in (code_text, model_text):
+        if text and text not in queries:
+            queries.append(text)
+    if not queries:
+        return []
+    raw = []
+    seen = set()
+    code = _code_key(code_text)
+    for query in queries:
+        for hit in _bosch_hits(query):
+            if hit["url"] in seen:
+                continue
+            seen.add(hit["url"])
+            raw.append(hit)
+        if code and any(_url_has_code(hit["url"], code) for hit in raw):
+            break
+    if code:
+        exact = [hit for hit in raw if _url_has_code(hit["url"], code)]
+        if exact:
+            return exact
+    needle = model_text or code_text
+    return [hit for hit in raw if phrase_in(needle, hit["titulo"])]
 
 
 def _bosch_page(url: str) -> dict:
@@ -108,12 +164,7 @@ def buscar_despiece_bosch(brand: str, model_name: str, commercial: str, tension:
             "error": "Falta la marca para buscar el despiece publicado.",
         }
     query = " ".join(part for part in (model_name, commercial) if (part or "").strip())
-    hits = [hit for hit in _bosch_hits(query) if phrase_in(model_name, hit["titulo"])]
-    code = "".join(ch for ch in (commercial or "").upper() if ch.isalnum())
-    if code:
-        exact = [hit for hit in hits if code in hit["url"].upper()]
-        if exact:
-            hits = exact
+    hits = _elegir_bosch(model_name, commercial)
     wanted = "".join(ch for ch in tension or "" if ch.isdigit())
     productos = []
     rejected_voltage = False
@@ -193,12 +244,8 @@ def specs_desde_texto_bosch(plain: str) -> dict:
 
 def proponer_ficha_bosch(model_name: str, commercial: str = "") -> dict:
     query = " ".join(part for part in (model_name, commercial) if (part or "").strip())
-    hits = [hit for hit in _bosch_hits(model_name) if phrase_in(model_name, hit["titulo"])]
-    code = "".join(ch for ch in (commercial or "").upper() if ch.isalnum())
-    if code:
-        exact = [hit for hit in hits if code in "".join(ch for ch in hit["url"].upper() if ch.isalnum())]
-        if exact:
-            hits = exact
+    hits = _elegir_bosch(model_name, commercial)
+    code = _code_key(commercial)
     if not hits:
         return {
             "error": "Bosch no publicó una ficha con esa marca y ese modelo.",
@@ -341,7 +388,7 @@ def proponer_ficha(brand: str, model_name: str, commercial: str = "") -> dict:
 def buscar_despiece(brand: str, model_name: str, commercial: str, tension: str) -> dict:
     if _is_bosch(brand) or not normalize_lookup(brand):
         found = buscar_despiece_bosch(brand, model_name, commercial, tension)
-        found["solo_ficha"] = False
+        found["solo_ficha"] = _is_bosch(brand)
         return found
     from fichas_marcas import ficha_a_despiece, marca_fuente, proponer_otra
 

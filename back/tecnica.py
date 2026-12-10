@@ -980,6 +980,23 @@ def obtener_despiece(
                 "productos": [],
                 "error": "No se pudo consultar el despiece publicado.",
             }
+        else:
+            pista_modelo = (pista.get("modelo") or "").strip()
+            if (
+                not (publicado.get("productos") or [])
+                and pista_modelo
+                and normalize_lookup(pista_modelo) != normalize_lookup(codigo)
+            ):
+                from fuentes_publicas import _is_bosch
+
+                if _is_bosch(marca):
+                    try:
+                        alterno = buscar_despiece(marca, pista_modelo, "", tension_pieza)
+                    except Exception:
+                        alterno = None
+                    if alterno and alterno.get("productos"):
+                        publicado = alterno
+                        leido_del_nombre = True
     elif model:
         try:
             publicado = despiece_publicado(db, model)
@@ -1025,7 +1042,12 @@ def obtener_despiece(
             aviso = f"Ficha publicada por {publicado.get('fuente') or 'el fabricante'}. Esa página no trae la lista de componentes."
         else:
             aviso = f"Despiece publicado por {publicado.get('fuente') or 'el fabricante'}."
-        if leido_del_nombre:
+        if leido_del_nombre and tiene_identidad:
+            aviso = (
+                f"El código {codigo} no está en la ficha. "
+                f"Se leyó del nombre: {pista['marca']} {pista['modelo']}. "
+            ) + aviso
+        elif leido_del_nombre:
             aviso = f"Se leyó del nombre: {pista['marca']} {pista['modelo'] or pista['codigo']}. " + aviso
         tension_cargada = tension_pieza or (model.tension if model else "")
         if any(not row.get("tension_confirmada") for row in productos) and (tension_cargada or "").strip():

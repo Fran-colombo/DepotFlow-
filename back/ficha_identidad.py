@@ -105,9 +105,19 @@ def pista_en_texto(*partes) -> dict:
     while index < len(tokens):
         token = tokens[index]
         nxt = tokens[index + 1] if index + 1 < len(tokens) else ""
-        if token.isalpha() and len(token) >= 2 and nxt.isdigit() and len(nxt) >= 2:
-            modelo = f"{token} {nxt}".upper()
-            codigo = f"{token}{nxt}".upper()
+        if token.isalpha() and len(token) >= 2 and re.fullmatch(r"\d{2,4}(?:-\d{2,4})?", nxt or ""):
+            partes = [token, nxt]
+            cursor = index + 2
+            while cursor < len(tokens):
+                extra = tokens[cursor]
+                if any(ch.isdigit() for ch in extra) or not extra.isalpha() or not 1 <= len(extra) <= 4:
+                    break
+                if extra in _RUIDO:
+                    break
+                partes.append(extra)
+                cursor += 1
+            modelo = " ".join(partes).upper()
+            codigo = f"{token}{nxt}".upper() if nxt.isdigit() else ""
             break
         compact = "".join(ch for ch in token if ch.isalnum())
         digits = any(ch.isdigit() for ch in compact)
