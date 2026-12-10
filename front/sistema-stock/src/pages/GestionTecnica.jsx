@@ -157,6 +157,7 @@ function FichaPanel({ ficha, admin, onSaved }) {
   const [elegido, setElegido] = useState(ficha.modelo);
   const [aplicar, setAplicar] = useState(false);
   const [draft, setDraft] = useState(emptyModel);
+  const [manual, setManual] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -189,6 +190,9 @@ function FichaPanel({ ficha, admin, onSaved }) {
 
   const etiqueta = elegido?.etiqueta || "";
   const textoDistinto = Boolean(ficha.modelo_texto && etiqueta && ficha.modelo_texto.trim().toLowerCase() !== etiqueta.trim().toLowerCase());
+  const vinculoGuardado = Boolean(ficha.modelo && elegido && ficha.modelo.id === elegido.id);
+  const pista = ficha.pista || {};
+  const tieneIdentidad = Boolean(String(ficha.marca || "").trim() && String(ficha.codigo_fabricante || "").trim());
 
   const save = async () => {
     setSaving(true);
@@ -237,12 +241,16 @@ function FichaPanel({ ficha, admin, onSaved }) {
       <div className="col-12 col-lg-6">
         <h2 className="h5">Esta máquina</h2>
         <p className="small text-secondary mb-2">
-          {ficha.vinculo === "vinculado" ? `Vinculada a ${ficha.modelo?.etiqueta}` : "Vinculación pendiente"}
-          {ficha.modelo_texto ? ` · En repuestos figura como ${ficha.modelo_texto}` : ""}
+          {vinculoGuardado
+            ? `Vinculada a ${ficha.modelo?.etiqueta}.`
+            : elegido
+              ? `Elegiste ${elegido.etiqueta}, pero todavía no está guardado.`
+              : "Sin vínculo guardado."}
+          {ficha.modelo_texto ? ` En repuestos figura como ${ficha.modelo_texto}.` : ""}
         </p>
         <Field label="Número de serie">
           <input className="form-control" value={serie} onChange={(e) => setSerie(e.target.value)} />
-          <div className="form-text">Es de esta máquina. El catálogo no lo completa.</div>
+          <div className="form-text">Es el número grabado en esta máquina. Cada equipo tiene el suyo. No es el código del modelo ni el de la etiqueta del galpón, y no sirve para buscar el despiece.</div>
         </Field>
         <Field label="Fecha de adquisición">
           <input className="form-control" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
@@ -272,52 +280,76 @@ function FichaPanel({ ficha, admin, onSaved }) {
       </div>
       <div className="col-12 col-lg-6">
         <h2 className="h5">Catálogo</h2>
-        <Field label="Buscar marca y modelo">
-          <input
-            className="form-control"
-            value={query}
-            placeholder="Por ejemplo, Amoladora Bosch GWS 700"
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </Field>
-        {catalogError && <div className="alert alert-warning">{catalogError}</div>}
-        {hits.length > 0 && (
-          <div className="list-group mb-3">
-            {hits.map((row) => (
-              <button key={row.id} type="button" className="list-group-item list-group-item-action" onClick={() => setElegido(row)}>
-                {row.etiqueta}
-              </button>
-            ))}
-          </div>
+        <p className="small text-secondary">
+          {tieneIdentidad
+            ? `El despiece busca en la página de ${ficha.marca} con el código ${ficha.codigo_fabricante}. No usa el nombre de la pieza. Si el código está mal escrito, la página no aparece.`
+            : pista.marca && (pista.codigo || pista.modelo)
+              ? `Del nombre se lee ${pista.marca} ${pista.modelo || pista.codigo}. El despiece busca eso. Para dejarlo fijo, cargá la marca y el código en la pieza.`
+              : `Del nombre «${pista.texto || ficha.name || "esta pieza"}» no se lee una marca ni un código. Esos dos datos, en la pieza, son los que abren la página del fabricante.`}
+        </p>
+        {!tieneIdentidad && (
+          <>
+            <Field label="Buscar un modelo ya cargado acá">
+              <input
+                className="form-control"
+                value={query}
+                placeholder="Solo modelos anotados en este sistema"
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </Field>
+            <p className="form-text">Este buscador no entra a la página del fabricante. Sirve si alguien ya anotó el modelo en el depósito.</p>
+            {catalogError && <div className="alert alert-warning">{catalogError}</div>}
+            {hits.length > 0 && (
+              <div className="list-group mb-3">
+                {hits.map((row) => (
+                  <button key={row.id} type="button" className="list-group-item list-group-item-action" onClick={() => setElegido(row)}>
+                    {row.etiqueta}
+                  </button>
+                ))}
+              </div>
+            )}
+            {query.trim().length >= 2 && hits.length === 0 && !catalogError && (
+              <p className="small">No hay un modelo anotado con ese nombre. La ficha del fabricante se abre desde Despiece, con la marca y el código de la pieza.</p>
+            )}
+          </>
         )}
-        {query.trim().length >= 2 && hits.length === 0 && !catalogError && (
-          <p className="small">No hay un modelo con ese nombre. La máquina puede guardarse igual, con la vinculación pendiente.</p>
-        )}
-        {elegido && (
+        {elegido && (vinculoGuardado || !tieneIdentidad) && (
           <div className="border rounded p-3 mb-3">
             <div className="fw-semibold">{elegido.etiqueta}</div>
             <ul className="small mb-2">
               {(elegido.campos || []).map((field) => (
                 <li key={field.key}>
-                  {field.label}: {field.value || "vacío, hay que confirmarlo"}
+                  {field.label}: {field.value || "no figura"}
                   {field.origen === "catalogo" ? " · del catálogo" : ""}
                 </li>
               ))}
-              <li>Número de serie: de esta máquina</li>
+              <li>Número de serie: el de esta máquina, no el del modelo</li>
             </ul>
+            <p className="small text-secondary mb-2">No hace falta completar lo que dice «no figura». La marca y el código del fabricante alcanzan para leer la página oficial.</p>
             {textoDistinto && (
               <label className="form-check">
                 <input className="form-check-input" type="checkbox" checked={aplicar} onChange={(e) => setAplicar(e.target.checked)} />
                 <span className="form-check-label">Usar “{elegido.etiqueta}” para los repuestos. Hoy dice “{ficha.modelo_texto}”.</span>
               </label>
             )}
-            <button type="button" className="btn btn-sm btn-link px-0" onClick={() => setElegido(null)}>Quitar vínculo</button>
+            <button type="button" className="btn btn-sm btn-link px-0" onClick={() => setElegido(null)}>
+              {vinculoGuardado ? "Quitar vínculo" : "Cancelar esta elección"}
+            </button>
+            <div className="form-text">
+              {vinculoGuardado
+                ? "Saca la asociación con este modelo. El modelo sigue en el catálogo y la máquina sigue en el depósito. Hay que guardar la ficha para que quede."
+                : "Todavía no está vinculada. Si no cancelás, queda recién al tocar Guardar ficha."}
+            </div>
           </div>
         )}
-        {admin && (
+        {admin && !tieneIdentidad && (
           <div className="border rounded p-3">
-            <div className="fw-semibold mb-2">Cargar un modelo que no está</div>
-            <p className="small text-secondary">Si es otra variante, cargala como otro modelo. Dejá vacío lo que no se sabe.</p>
+            <button type="button" className="btn btn-link btn-sm px-0" onClick={() => setManual((open) => !open)}>
+              {manual ? "Ocultar la carga manual" : "Cargar a mano un modelo que no está"}
+            </button>
+            {manual && <p className="small text-secondary">Si es otra variante, cargala como otro modelo. Dejá vacío lo que no se sabe. El número comercial es el código del modelo, el mismo para todas las máquinas iguales. No es el número de serie de esta.</p>}
+            {manual && (
+            <>
             {[
               ["marca", "Marca"],
               ["nombre", "Modelo"],
@@ -353,6 +385,8 @@ function FichaPanel({ ficha, admin, onSaved }) {
             <button type="button" className="btn btn-sm btn-outline-primary" disabled={saving} onClick={create}>
               Agregar al catálogo
             </button>
+            </>
+            )}
           </div>
         )}
       </div>

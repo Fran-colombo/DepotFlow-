@@ -330,6 +330,32 @@ def _fresh(row) -> bool:
     return row.consulted_at >= datetime.utcnow() - timedelta(hours=CACHE_HOURS)
 
 
+def proponer_ficha(brand: str, model_name: str, commercial: str = "") -> dict:
+    if _is_bosch(brand):
+        return proponer_ficha_bosch(model_name, commercial)
+    from fichas_marcas import proponer_otra
+
+    return proponer_otra(brand, model_name, commercial)
+
+
+def buscar_despiece(brand: str, model_name: str, commercial: str, tension: str) -> dict:
+    if _is_bosch(brand) or not normalize_lookup(brand):
+        found = buscar_despiece_bosch(brand, model_name, commercial, tension)
+        found["solo_ficha"] = False
+        return found
+    from fichas_marcas import ficha_a_despiece, marca_fuente, proponer_otra
+
+    if not marca_fuente(brand):
+        found = buscar_despiece_bosch(brand, model_name, commercial, tension)
+        found["solo_ficha"] = False
+        return found
+    try:
+        ficha = proponer_otra(brand, model_name, commercial)
+    except httpx.HTTPError:
+        raise
+    return ficha_a_despiece(ficha, tension)
+
+
 def despiece_publicado(db, model) -> dict:
     brand = model.marca.name if model.marca else ""
     query = " ".join(
@@ -341,7 +367,7 @@ def despiece_publicado(db, model) -> dict:
         saved["guardado"] = True
         return saved
     try:
-        found = buscar_despiece_bosch(brand, model.name, model.numero_comercial or "", model.tension or "")
+        found = buscar_despiece(brand, model.name, model.numero_comercial or "", model.tension or "")
     except httpx.HTTPError:
         found = {
             "fuente": "Bosch Professional",

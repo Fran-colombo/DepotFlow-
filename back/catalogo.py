@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 import models
 from auth import get_current_user, get_user_name_by_id, require_admin
 from database import get_db
-from fuentes_publicas import _is_bosch, proponer_ficha_bosch
+from fichas_marcas import MUESTRAS, marca_fuente
+from fuentes_publicas import _is_bosch, proponer_ficha
 from item_categories import normalize_lookup
 from repuestos import part_code_key
 
@@ -234,9 +235,14 @@ def seed_catalogo(db: Session) -> None:
         )
         .first()
     )
-    if existing or removed:
-        db.commit()
-        return
+    if not existing and not removed:
+        _seed_bosch(db, code)
+    for sample in MUESTRAS:
+        _seed_muestra(db, sample)
+    db.commit()
+
+
+def _seed_bosch(db: Session, code: str) -> None:
     brand = db.query(models.CatalogoMarca).filter(models.CatalogoMarca.name_key == "bosch").first()
     if not brand:
         brand = models.CatalogoMarca(name="Bosch", name_key="bosch", created_at=datetime.utcnow())
@@ -244,7 +250,6 @@ def seed_catalogo(db: Session) -> None:
         db.flush()
     tipo = db.query(models.CatalogoTipo).filter(models.CatalogoTipo.name_key == "amoladora").first()
     if not tipo:
-        db.commit()
         return
     model = (
         db.query(models.CatalogoModelo)
@@ -297,7 +302,92 @@ def seed_catalogo(db: Session) -> None:
             created_at=datetime.utcnow(),
         ))
     _audit(db, None, "catalogo_variante", variante.id, "alta", f"Bosch GWS 700 {BOSCH_CODE}", "sistema")
-    db.commit()
+
+
+def _seed_muestra(db: Session, sample: dict) -> None:
+    code = part_code_key(sample["codigo"])
+    if not code:
+        return
+    if db.query(models.CatalogoVariante).filter(models.CatalogoVariante.codigo_key == code).first():
+        return
+    removed = (
+        db.query(models.CatalogoAuditoria)
+        .filter(
+            models.CatalogoAuditoria.entity == "catalogo_variante",
+            models.CatalogoAuditoria.action == "baja",
+            models.CatalogoAuditoria.summary.like(f"%{sample['codigo']}%"),
+        )
+        .first()
+    )
+    if removed:
+        return
+    brand = db.query(models.CatalogoMarca).filter(models.CatalogoMarca.name_key == sample["marca_key"]).first()
+    if not brand:
+        brand = models.CatalogoMarca(name=sample["marca"], name_key=sample["marca_key"], created_at=datetime.utcnow())
+        db.add(brand)
+        db.flush()
+    tipo = db.query(models.CatalogoTipo).filter(models.CatalogoTipo.name_key == sample["tipo"]).first()
+    if not tipo:
+        return
+    model_key = normalize_lookup(sample["modelo"])
+    model = (
+        db.query(models.CatalogoModelo)
+        .filter(models.CatalogoModelo.marca_id == brand.id, models.CatalogoModelo.name_key == model_key)
+        .first()
+    )
+    if not model:
+        model = models.CatalogoModelo(
+            marca_id=brand.id,
+            tipo_id=tipo.id,
+            name=sample["modelo"],
+            name_key=model_key,
+            created_at=datetime.utcnow(),
+        )
+        db.add(model)
+        db.flush()
+    fuente = models.CatalogoFuente(
+        titulo=sample["fuente_titulo"],
+        url=sample["fuente_url"],
+        clase="oficial",
+        nota=sample["fuente_nota"],
+        consultado_en=_today(),
+        created_at=datetime.utcnow(),
+    )
+    db.add(fuente)
+    db.flush()
+    variante = models.CatalogoVariante(
+        modelo_id=model.id,
+        codigo_fabricante=sample["codigo"],
+        codigo_key=code,
+        denominacion=sample.get("denominacion") or None,
+        tension=sample.get("tension") or None,
+        frecuencia=sample.get("frecuencia") or None,
+        potencia=sample.get("potencia") or None,
+        velocidad=sample.get("velocidad") or None,
+        observaciones=sample.get("observaciones") or None,
+        anio_aproximado=False,
+        created_at=datetime.utcnow(),
+    )
+    db.add(variante)
+    db.flush()
+    if sample.get("imagen"):
+        db.add(models.CatalogoDocumento(
+            variante_id=variante.id,
+            kind="foto",
+            titulo=sample["codigo"],
+            url=sample["imagen"],
+            fuente_id=fuente.id,
+            created_at=datetime.utcnow(),
+        ))
+    db.add(models.CatalogoDocumento(
+        variante_id=variante.id,
+        kind="documento",
+        titulo="Ficha publicada",
+        url=sample["fuente_url"],
+        fuente_id=fuente.id,
+        created_at=datetime.utcnow(),
+    ))
+    _audit(db, None, "catalogo_variante", variante.id, "alta", f"{sample['marca']} {sample['codigo']}", "sistema")
 
 
 class MarcaBody(BaseModel):
@@ -523,6 +613,8 @@ def _variante_public(db, row) -> dict:
     if not apps and marca and _is_bosch(marca.name):
         aviso = "El despiece de este código está en el buscador oficial de Bosch y todavía no se copió."
         despiece_url = BOSCH_FINDER
+    elif not apps and marca and marca_fuente(marca.name):
+        aviso = "La ficha oficial no trae la lista de componentes."
     elif not apps:
         aviso = "No hay componentes cargados."
     quotes = (
@@ -744,10 +836,8 @@ def propuesta_bosch(
     row = _one(db, models.CatalogoVariante, variante_id, "Esa variante no está")
     modelo = _one(db, models.CatalogoModelo, row.modelo_id, "Ese modelo no está")
     marca = _one(db, models.CatalogoMarca, modelo.marca_id, "Esa marca no está")
-    if not _is_bosch(marca.name):
-        raise HTTPException(status_code=400, detail=f"No hay ficha pública conectada para {marca.name}.")
     try:
-        found = proponer_ficha_bosch(modelo.name, row.codigo_fabricante or "")
+        found = proponer_ficha(marca.name, modelo.name, row.codigo_fabricante or "")
     except httpx.HTTPError:
         raise HTTPException(status_code=400, detail="No se pudo leer la ficha oficial. No se completó ningún dato.")
     if found.get("error"):

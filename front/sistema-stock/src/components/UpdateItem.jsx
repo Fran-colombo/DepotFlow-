@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { addPiece, createItem, updateItem, updateItemCounting, updateItemProfile, getItems, getItemById, getItemUnits, suggestPrefix, retirarItem } from "../api/items";
+import IdentidadHerramienta, { identidadCompleta, identidadPayload, pideFicha } from "./IdentidadHerramienta";
 import { getCategories } from "../api/categories";
 import { getObras } from "../api/obras";
 import ObraPicker from "./ObraPicker";
@@ -58,6 +59,9 @@ const UpdateItemModal = ({
   const [prefixTouched, setPrefixTouched] = useState(false);
   const [pieceCode, setPieceCode] = useState("");
   const [pieceName, setPieceName] = useState("");
+  const [pieceMarca, setPieceMarca] = useState("");
+  const [pieceCodigo, setPieceCodigo] = useState("");
+  const [pieceExtras, setPieceExtras] = useState([]);
   const [pieceNote, setPieceNote] = useState("");
   const [pieceDescription, setPieceDescription] = useState("");
   const [pieceBroken, setPieceBroken] = useState(false);
@@ -86,6 +90,7 @@ const UpdateItemModal = ({
   const [newPieces, setNewPieces] = useState([]);
   const [existingPieces, setExistingPieces] = useState([]);
   const [savedNames, setSavedNames] = useState({});
+  const [savedIdentidad, setSavedIdentidad] = useState({});
   const [aliasesText, setAliasesText] = useState("");
   const [aliasesSaved, setAliasesSaved] = useState("");
   const [profileName, setProfileName] = useState("");
@@ -119,6 +124,9 @@ const UpdateItemModal = ({
     setPrefixTouched(false);
     setPieceCode("");
     setPieceName("");
+    setPieceMarca("");
+    setPieceCodigo("");
+    setPieceExtras([]);
     setPieceNote("");
     setPieceDescription("");
     setPieceBroken(false);
@@ -431,6 +439,9 @@ const UpdateItemModal = ({
       Array.from({ length: typed }, (_, index) => ({
         prefix: prev[index]?.prefix ?? base,
         name: prev[index]?.name || "",
+        marca: prev[index]?.marca || "",
+        codigo: prev[index]?.codigo || "",
+        extras: prev[index]?.extras || [],
         quantity: prev[index]?.quantity || "",
       }))
     );
@@ -446,6 +457,7 @@ const UpdateItemModal = ({
     if (!isOpen || mode !== "update" || !updateTracksUnits || !selectedUpdateItem?.id) {
       setExistingPieces([]);
       setSavedNames({});
+      setSavedIdentidad({});
       setSavedQuantities({});
       return;
     }
@@ -458,18 +470,23 @@ const UpdateItemModal = ({
           id: unit.id,
           code: unit.code,
           name: unit.name || "",
+          marca: unit.marca || "",
+          codigo: unit.codigo_fabricante || "",
+          extras: unit.datos_extra || [],
           status: unit.status || "",
           status_label: unit.status_label || "",
           quantity: unit.quantity ?? 1,
         }));
         setExistingPieces(list);
         setSavedNames(Object.fromEntries(list.map((unit) => [unit.id, unit.name])));
+        setSavedIdentidad(Object.fromEntries(list.map((unit) => [unit.id, { marca: unit.marca, codigo: unit.codigo, extras: unit.extras }])));
         setSavedQuantities(Object.fromEntries(list.map((unit) => [unit.id, unit.quantity])));
       })
       .catch(() => {
         if (!cancelled) {
           setExistingPieces([]);
           setSavedNames({});
+          setSavedIdentidad({});
           setSavedQuantities({});
         }
       });
@@ -478,17 +495,36 @@ const UpdateItemModal = ({
     };
   }, [isOpen, mode, updateTracksUnits, selectedUpdateItem?.id, stockRevision]);
 
+  const fichaActual = pideFicha({
+    category: selectedUpdateItem?.category || createdSub?.category || formData.category,
+    is_repairable: selectedUpdateItem?.is_repairable ?? createdSub?.is_repairable,
+    is_consumable: selectedUpdateItem?.is_consumable ?? createdSub?.is_consumable,
+    inner_quantity: updateInner || createdSub?.inner_quantity,
+  });
+
   const changedNames = () => {
     const renames = [];
     for (const piece of existingPieces) {
       const next = (piece.name || "").trim();
       const previous = savedNames[piece.id] || "";
-      if (next === previous) continue;
+      const before = savedIdentidad[piece.id] || { marca: "", codigo: "", extras: [] };
+      const identityChanged = (piece.marca || "") !== (before.marca || "")
+        || (piece.codigo || "") !== (before.codigo || "")
+        || JSON.stringify(piece.extras || []) !== JSON.stringify(before.extras || []);
+      if (next === previous && !identityChanged) continue;
       if (!next) {
         setError("El nombre de la pieza es obligatorio");
         return null;
       }
-      renames.push({ id: piece.id, name: next });
+      if (fichaActual && !identidadCompleta(piece)) {
+        setError("Cada pieza necesita el nombre, la marca y el código del fabricante");
+        return null;
+      }
+      renames.push({
+        id: piece.id,
+        name: next,
+        ...(fichaActual ? identidadPayload(piece) : {}),
+      });
     }
     return renames;
   };
@@ -513,6 +549,14 @@ const UpdateItemModal = ({
         const next = { ...prev };
         renames.forEach((row) => {
           next[row.id] = row.name;
+        });
+        return next;
+      });
+      setSavedIdentidad((prev) => {
+        const next = { ...prev };
+        renames.forEach((row) => {
+          const piece = existingPieces.find((item) => item.id === row.id);
+          if (piece) next[row.id] = { marca: piece.marca || "", codigo: piece.codigo || "", extras: piece.extras || [] };
         });
         return next;
       });
@@ -640,6 +684,11 @@ const UpdateItemModal = ({
             setIsLoading(false);
             return;
           }
+          if (pideFicha(createdSub) && !identidadCompleta({ name: pieceName, marca: pieceMarca, codigo: pieceCodigo })) {
+            setError("Cada pieza necesita el nombre, la marca y el código del fabricante");
+            setIsLoading(false);
+            return;
+          }
           const updated = await addPiece(createdSub.id, {
             prefix: cleanPrefix(pieceCode),
             name: pieceName.trim(),
@@ -649,10 +698,14 @@ const UpdateItemModal = ({
             damage_note: pieceBroken ? pieceDamage.trim() : "",
             repair_note: pieceBroken ? pieceRepair.trim() : "",
             ...(createdSub?.inner_quantity ? { quantity: inside } : {}),
+            ...(pideFicha(createdSub) ? identidadPayload({ marca: pieceMarca, codigo: pieceCodigo, extras: pieceExtras }) : {}),
           });
           const saved = updated?.code || createPieceCode;
           setAddedCodes((prev) => [...prev, saved]);
           setPieceName("");
+          setPieceMarca("");
+          setPieceCodigo("");
+          setPieceExtras([]);
           setPieceNote("");
     setPieceDescription("");
           setPieceBroken(false);
@@ -794,8 +847,10 @@ const UpdateItemModal = ({
         }
         if (updateTracksUnits && action === "add") {
           const typeProblem = newPieces.map((piece) => prefixProblem(piece.prefix)).find(Boolean);
-          if (newPieces.length !== quantity || typeProblem || newPieces.some((piece) => !piece.name.trim())) {
-            setError(typeProblem || "Cada pieza nueva necesita un tipo y un nombre");
+          if (newPieces.length !== quantity || typeProblem || newPieces.some((piece) => !piece.name.trim()) || (fichaActual && newPieces.some((piece) => !identidadCompleta(piece)))) {
+            setError(typeProblem || (fichaActual
+              ? "Cada pieza necesita el tipo, el nombre, la marca y el código del fabricante"
+              : "Cada pieza nueva necesita un tipo y un nombre"));
             setIsLoading(false);
             return;
           }
@@ -805,6 +860,7 @@ const UpdateItemModal = ({
             piece_names: newPieces.map((piece) => ({
               prefix: cleanPrefix(piece.prefix),
               name: piece.name.trim(),
+              ...(fichaActual ? identidadPayload(piece) : {}),
             })),
             ...(renames.length ? { renames } : {}),
             stock_entry: updateData.stock_entry || "ingreso",
@@ -865,6 +921,9 @@ const UpdateItemModal = ({
     setError("");
     setPieceCode((prev) => prev || createdSub.code_prefix);
     setPieceName("");
+    setPieceMarca("");
+    setPieceCodigo("");
+    setPieceExtras([]);
     setPieceNote("");
     setPieceDescription("");
     setPieceBroken(false);
@@ -1013,15 +1072,33 @@ const UpdateItemModal = ({
                     <CodePreview prefix={pieceCode} code={createPieceCode} />
                   </div>
                   <div className="mb-3">
-                    <label className="form-label fw-bold" htmlFor="piece-name">Nombre de la pieza:</label>
-                    <input
-                      id="piece-name"
-                      className="form-control"
-                      value={pieceName}
-                      onChange={(e) => setPieceName(e.target.value)}
-                      placeholder="Amoladora chica Makita verde"
-                      required
-                    />
+                    {pideFicha(createdSub) ? (
+                      <IdentidadHerramienta
+                        nameId="piece-name"
+                        name={pieceName}
+                        marca={pieceMarca}
+                        codigo={pieceCodigo}
+                        extras={pieceExtras}
+                        onChange={(patch) => {
+                          if ("name" in patch) setPieceName(patch.name);
+                          if ("marca" in patch) setPieceMarca(patch.marca);
+                          if ("codigo" in patch) setPieceCodigo(patch.codigo);
+                          if ("extras" in patch) setPieceExtras(patch.extras);
+                        }}
+                      />
+                    ) : (
+                      <>
+                        <label className="form-label fw-bold" htmlFor="piece-name">Nombre de la pieza:</label>
+                        <input
+                          id="piece-name"
+                          className="form-control"
+                          value={pieceName}
+                          onChange={(e) => setPieceName(e.target.value)}
+                          placeholder="Amoladora chica Makita verde"
+                          required
+                        />
+                      </>
+                    )}
                   </div>
                   {createdSub?.inner_quantity && (
                     <div className="mb-3">
@@ -1776,43 +1853,65 @@ const UpdateItemModal = ({
                     <div className="mb-3">
                       <label className="form-label fw-bold">Piezas nuevas</label>
                       {newPieces.map((piece, index) => (
-                        <div className="row g-2 mb-2" key={index}>
-                          <div className="col-4">
-                            <input
-                              className="form-control"
-                              value={piece.prefix}
-                              aria-label="Tipo"
-                              placeholder="Tipo"
-                              maxLength={12}
-                              onChange={(e) =>
-                                setNewPieces((prev) =>
-                                  prev.map((row, rowIndex) =>
-                                    rowIndex === index ? { ...row, prefix: e.target.value.toUpperCase() } : row
+                        <div className="border rounded p-2 mb-2" key={index}>
+                          <div className="row g-2 mb-2">
+                            <div className="col-4">
+                              <label className="form-label mb-1">Tipo</label>
+                              <input
+                                className="form-control"
+                                value={piece.prefix}
+                                aria-label="Tipo"
+                                placeholder="Tipo"
+                                maxLength={12}
+                                onChange={(e) =>
+                                  setNewPieces((prev) =>
+                                    prev.map((row, rowIndex) =>
+                                      rowIndex === index ? { ...row, prefix: e.target.value.toUpperCase() } : row
+                                    )
                                   )
+                                }
+                              />
+                              <CodePreview prefix={piece.prefix} code={newPieceCodes[index]} />
+                            </div>
+                            {!fichaActual && (
+                              <div className="col-8">
+                                <label className="form-label mb-1">Nombre de la pieza</label>
+                                <input
+                                  className="form-control"
+                                  placeholder="Nombre de la pieza"
+                                  value={piece.name}
+                                  required
+                                  onChange={(e) =>
+                                    setNewPieces((prev) =>
+                                      prev.map((row, rowIndex) =>
+                                        rowIndex === index ? { ...row, name: e.target.value } : row
+                                      )
+                                    )
+                                  }
+                                />
+                              </div>
+                            )}
+                          </div>
+                          {fichaActual && (
+                            <IdentidadHerramienta
+                              name={piece.name}
+                              marca={piece.marca}
+                              codigo={piece.codigo}
+                              extras={piece.extras}
+                              onChange={(patch) =>
+                                setNewPieces((prev) =>
+                                  prev.map((row, rowIndex) => (rowIndex === index ? { ...row, ...patch } : row))
                                 )
                               }
                             />
-                            <CodePreview prefix={piece.prefix} code={newPieceCodes[index]} />
-                          </div>
-                          <div className="col-8">
-                            <input
-                              className="form-control"
-                              placeholder="Nombre de la pieza"
-                              value={piece.name}
-                              required
-                              onChange={(e) =>
-                                setNewPieces((prev) =>
-                                  prev.map((row, rowIndex) =>
-                                    rowIndex === index ? { ...row, name: e.target.value } : row
-                                  )
-                                )
-                              }
-                            />
-                          </div>
+                          )}
                         </div>
                       ))}
                       <div className="form-text">
-                        En tipo poné solo lo que distingue a la pieza, por ejemplo AM-B. El año y el número se ponen solos. El nombre es obligatorio.
+                        En tipo poné solo lo que distingue a la pieza, por ejemplo AM-B. El año y el número se ponen solos.
+                        {fichaActual
+                          ? " El nombre, la marca y el código del fabricante son obligatorios."
+                          : " El nombre es obligatorio."}
                       </div>
                     </div>
                   )}
@@ -1844,18 +1943,32 @@ const UpdateItemModal = ({
                             <div className="small text-muted">{piece.status_label}</div>
                           </div>
                           <div className="col-7">
-                            <input
-                              className="form-control"
-                              placeholder="Nombre de la pieza"
-                              value={piece.name}
-                              onChange={(e) =>
-                                setExistingPieces((prev) =>
-                                  prev.map((row) =>
-                                    row.id === piece.id ? { ...row, name: e.target.value } : row
+                            {fichaActual ? (
+                              <IdentidadHerramienta
+                                name={piece.name}
+                                marca={piece.marca}
+                                codigo={piece.codigo}
+                                extras={piece.extras}
+                                onChange={(patch) =>
+                                  setExistingPieces((prev) =>
+                                    prev.map((row) => (row.id === piece.id ? { ...row, ...patch } : row))
                                   )
-                                )
-                              }
-                            />
+                                }
+                              />
+                            ) : (
+                              <input
+                                className="form-control"
+                                placeholder="Nombre de la pieza"
+                                value={piece.name}
+                                onChange={(e) =>
+                                  setExistingPieces((prev) =>
+                                    prev.map((row) =>
+                                      row.id === piece.id ? { ...row, name: e.target.value } : row
+                                    )
+                                  )
+                                }
+                              />
+                            )}
                           </div>
                         </div>
                       ))}
@@ -1865,7 +1978,7 @@ const UpdateItemModal = ({
                         onClick={saveNames}
                         disabled={isLoading}
                       >
-                        Guardar nombres
+                        {fichaActual ? "Guardar datos" : "Guardar nombres"}
                       </button>
                     </div>
                   )}

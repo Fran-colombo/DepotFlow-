@@ -13,7 +13,8 @@ from auth import get_current_user, get_user_name_by_id, require_admin
 from database import get_db
 from item_categories import category_is_repairable, normalize_lookup
 from item_images import MAX_BYTES, MEDIA_TYPES, _load_image, _save_processed, stored_image_path
-from fuentes_publicas import despiece_publicado, precio_pieza_publicado, precios_publicados
+from ficha_identidad import argumentos_busqueda, pista_en_texto
+from fuentes_publicas import buscar_despiece, despiece_publicado, precio_pieza_publicado, precios_publicados
 from item_service import ItemServiceError
 from repuestos import _load_disponibles, hints_by_unit, part_code_key, spare_public
 
@@ -529,6 +530,9 @@ def _ficha_payload(db: Session, unit: models.ItemUnit, item: models.Item, catalo
         "place": _place(unit, item),
         "is_broken": bool(unit.is_broken),
         "modelo_texto": unit.modelo or "",
+        "marca": unit.marca or "",
+        "codigo_fabricante": unit.codigo_fabricante or "",
+        "pista": pista_en_texto(unit.name, unit.modelo, item.name),
         "modelo_tecnico_id": unit.modelo_tecnico_id,
         "vinculo": "vinculado" if model else "pendiente",
         "modelo": _model_public(model) if model else None,
@@ -914,53 +918,126 @@ def crear_solicitud(
     return {"id": row.id}
 
 
+def _aviso_despiece_incompleto(unit, model, pista) -> str:
+    nombre = (pista or {}).get("texto") or unit.name or "esta pieza"
+    partes = []
+    if pista.get("marca") and (pista.get("codigo") or pista.get("modelo")):
+        partes.append(f"Del nombre se lee {pista['marca']} {pista.get('modelo') or pista.get('codigo')}.")
+    elif pista.get("marca"):
+        partes.append(f"Del nombre se lee la marca {pista['marca']}, pero no el código del modelo.")
+    else:
+        partes.append(f"Del nombre «{nombre}» no se lee una marca ni un código de modelo.")
+    if not (str(unit.marca or "").strip() and str(unit.codigo_fabricante or "").strip()):
+        partes.append("En la pieza faltan la marca y el código del fabricante. Se cargan en Actualizar stock.")
+    if not model:
+        partes.append("No hay un modelo guardado. Elegirlo en la ficha no alcanza: hay que tocar Guardar ficha.")
+    elif not (str(unit.codigo_fabricante or "").strip() or model.numero_comercial):
+        partes.append(
+            f"Está vinculada a {_model_label(model)}, pero falta el código del fabricante. "
+            "Ese código es el del modelo, no el número de serie de esta máquina."
+        )
+    partes.append("El número de serie no se usa para buscar el despiece.")
+    return " ".join(partes)
+
+
 @router.get("/unidades/{unit_id}/despiece")
 def obtener_despiece(
     unit_id: int,
     db: db_dependency,
     current_user: Annotated[dict, Depends(get_current_user)],
 ):
-    unit, _item = _machine(db, unit_id)
-    if not unit.modelo_tecnico_id:
-        return {"modelo": None, "componentes": [], "tiene_imagen": False, "aviso": "Primero vinculá un modelo. No se arma un dibujo."}
-    try:
-        model = _load_model(db, unit.modelo_tecnico_id)
-    except Exception:
-        return {
-            "modelo": None,
-            "componentes": [],
-            "tiene_imagen": False,
-            "aviso": "No se pudo leer el catálogo. El despiece queda vacío.",
-        }
-    rows = (
-        db.query(models.ModeloComponente)
-        .filter(models.ModeloComponente.modelo_id == model.id)
-        .order_by(models.ModeloComponente.sort_order.asc(), models.ModeloComponente.id.asc())
-        .all()
-    )
-    try:
-        publicado = despiece_publicado(db, model)
-    except Exception:
-        publicado = {
-            "fuente": "",
-            "productos": [],
-            "error": "No se pudo consultar el despiece publicado.",
-        }
+    unit, item = _machine(db, unit_id)
+    marca, modelo_nombre, codigo, tension_pieza = argumentos_busqueda(unit)
+    tiene_identidad = bool(marca and codigo)
+    pista = pista_en_texto(unit.name, unit.modelo, item.name)
+    model = None
+    rows = []
+    if unit.modelo_tecnico_id:
+        try:
+            model = _load_model(db, unit.modelo_tecnico_id)
+        except Exception:
+            if not tiene_identidad:
+                return {
+                    "modelo": None,
+                    "componentes": [],
+                    "tiene_imagen": False,
+                    "aviso": "No se pudo leer el catálogo. El despiece queda vacío.",
+                }
+        if model:
+            rows = (
+                db.query(models.ModeloComponente)
+                .filter(models.ModeloComponente.modelo_id == model.id)
+                .order_by(models.ModeloComponente.sort_order.asc(), models.ModeloComponente.id.asc())
+                .all()
+            )
+    leido_del_nombre = False
+    if tiene_identidad:
+        try:
+            publicado = buscar_despiece(marca, modelo_nombre, codigo, tension_pieza)
+        except Exception:
+            publicado = {
+                "fuente": "",
+                "productos": [],
+                "error": "No se pudo consultar el despiece publicado.",
+            }
+    elif model:
+        try:
+            publicado = despiece_publicado(db, model)
+        except Exception:
+            publicado = {
+                "fuente": "",
+                "productos": [],
+                "error": "No se pudo consultar el despiece publicado.",
+            }
+    elif pista["marca"] and (pista["codigo"] or pista["modelo"]):
+        from fichas_marcas import marca_fuente
+        from fuentes_publicas import _is_bosch
+
+        if _is_bosch(pista["marca"]) or marca_fuente(pista["marca"]):
+            leido_del_nombre = True
+            try:
+                publicado = buscar_despiece(
+                    pista["marca"],
+                    pista["modelo"] or pista["codigo"],
+                    pista["codigo"] or pista["modelo"],
+                    tension_pieza,
+                )
+            except Exception:
+                publicado = {
+                    "fuente": "",
+                    "productos": [],
+                    "error": "No se pudo consultar la página del fabricante.",
+                }
+        else:
+            publicado = {
+                "fuente": "",
+                "productos": [],
+                "error": (
+                    f"En el nombre aparece {pista['marca']} {pista['modelo'] or pista['codigo']}. "
+                    f"No hay ficha pública conectada para {pista['marca']}."
+                ),
+            }
+    else:
+        publicado = {"fuente": "", "productos": [], "error": ""}
     productos = publicado.get("productos") or []
     if productos:
-        aviso = f"Despiece publicado por {publicado.get('fuente') or 'el fabricante'}."
-        if any(not row.get("tension_confirmada") for row in productos) and (model.tension or "").strip():
+        if publicado.get("solo_ficha"):
+            aviso = f"Ficha publicada por {publicado.get('fuente') or 'el fabricante'}. Esa página no trae la lista de componentes."
+        else:
+            aviso = f"Despiece publicado por {publicado.get('fuente') or 'el fabricante'}."
+        if leido_del_nombre:
+            aviso = f"Se leyó del nombre: {pista['marca']} {pista['modelo'] or pista['codigo']}. " + aviso
+        tension_cargada = tension_pieza or (model.tension if model else "")
+        if any(not row.get("tension_confirmada") for row in productos) and (tension_cargada or "").strip():
             aviso += " La página no confirma la tensión cargada."
     elif publicado.get("error"):
         aviso = publicado["error"]
-    elif not model.despiece_filename:
-        aviso = "No apareció un despiece publicado para esta marca y este modelo."
     else:
-        aviso = ""
+        aviso = _aviso_despiece_incompleto(unit, model, pista)
     db.commit()
     return {
-        "modelo": _model_public(model),
-        "tiene_imagen": bool(model.despiece_filename),
+        "modelo": _model_public(model) if model else None,
+        "tiene_imagen": bool(model and model.despiece_filename),
         "publicado": publicado,
         "aviso": aviso,
         "componentes": [

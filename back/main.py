@@ -58,6 +58,7 @@ import sysadmin
 import transportes
 import reports
 import preparados
+from ficha_identidad import exigir_identidad, guardar_identidad, leer_extras
 from item_categories import category_is_consumable, category_is_repairable, category_units_by_name, normalize_lookup, seed_categories
 from pydantic import BaseModel
 from observations import add_unit_observation
@@ -681,6 +682,9 @@ def update_item_by_id(
             if not unit:
                 raise ItemServiceError("La pieza no pertenece a esta subcategoría")
             rename_unit(unit, row.name)
+            if row.marca is not None or row.codigo_fabricante is not None or row.extras is not None:
+                exigir_identidad(db, item, row.marca, row.codigo_fabricante)
+                guardar_identidad(unit, row.marca, row.codigo_fabricante, row.extras)
 
         if item.inner_quantity:
             if item_update.action == itemDTO.ActionEnum.rest and (item_update.quantity or 0) > 0:
@@ -763,6 +767,7 @@ def update_item_by_id(
 
         codes = item_update.codes
         names_by_code = None
+        identity_by_code = {}
         if item.track_units and item_update.action == itemDTO.ActionEnum.add:
             pieces = item_update.piece_names or []
             if len(pieces) != item_update.quantity:
@@ -778,10 +783,13 @@ def update_item_by_id(
             filled = dict(zip(pending, generated))
             codes = []
             names_by_code = {}
+            identity_by_code = {}
             for index, piece in enumerate(pieces):
                 code = filled.get(index) or normalize_code(piece.code)
                 codes.append(code)
                 names_by_code[code] = piece.name
+                identity_by_code[code] = piece
+                exigir_identidad(db, item, piece.marca, piece.codigo_fabricante)
 
         updated = adjust_item_stock(
             db,
@@ -791,6 +799,13 @@ def update_item_by_id(
             names_by_code=names_by_code,
             zone_id=item_update.zone_id,
         )
+        if names_by_code is not None and identity_by_code:
+            for code, piece in identity_by_code.items():
+                unit = db.query(models.ItemUnit).filter(models.ItemUnit.code == code).first()
+                if not unit:
+                    continue
+                guardar_identidad(unit, piece.marca, piece.codigo_fabricante, piece.extras)
+            db.commit()
         if quantity_change > 0:
             _record_stock_entry(
                 db,
@@ -1828,6 +1843,9 @@ def list_item_units(
             "depot_zones": depot_by_unit.get(unit.id, []),
             "breaks": breaks.get(unit.id, []),
             "modelo": break_hints.get(unit.id, {}).get("modelo", unit.modelo or ""),
+            "marca": unit.marca or "",
+            "codigo_fabricante": unit.codigo_fabricante or "",
+            "datos_extra": leer_extras(unit.datos_extra),
             "needs": break_hints.get(unit.id, {}).get("needs", []),
             "spare_hints": break_hints.get(unit.id, {}).get("spare_hints", []),
         })
@@ -1842,6 +1860,11 @@ def list_item_units(
     }
 
 
+class ExtraDatoBody(BaseModel):
+    etiqueta: str = ""
+    valor: str = ""
+
+
 class PieceCreateBody(BaseModel):
     code: Optional[str] = None
     prefix: Optional[str] = None
@@ -1852,6 +1875,9 @@ class PieceCreateBody(BaseModel):
     damage_note: Optional[str] = None
     repair_note: Optional[str] = None
     quantity: Optional[int] = None
+    marca: Optional[str] = None
+    codigo_fabricante: Optional[str] = None
+    extras: list[ExtraDatoBody] = []
 
 
 class MoveSubcategoryBody(BaseModel):
@@ -1910,6 +1936,9 @@ class PieceUpdateBody(BaseModel):
     fix_note: Optional[str] = None
     modelo: Optional[str] = None
     needs: list[NeedBody] = []
+    marca: Optional[str] = None
+    codigo_fabricante: Optional[str] = None
+    extras: Optional[list[ExtraDatoBody]] = None
 
 
 def _piece_response(unit) -> dict:
@@ -1924,6 +1953,9 @@ def _piece_response(unit) -> dict:
         "repair_note": unit.repair_note,
         "quantity": int(unit.quantity or 0),
         "item_id": unit.item_id,
+        "marca": unit.marca or "",
+        "codigo_fabricante": unit.codigo_fabricante or "",
+        "datos_extra": leer_extras(unit.datos_extra),
     }
 
 
@@ -1940,6 +1972,7 @@ def create_piece(
     if not item.track_units:
         raise HTTPException(status_code=400, detail="Esta subcategoría no identifica piezas")
     try:
+        exigir_identidad(db, item, body.marca, body.codigo_fabricante)
         code = (body.code or "").strip()
         if not code:
             from unit_service import codes_for_prefixes, infer_prefix
@@ -1948,6 +1981,7 @@ def create_piece(
         units = create_units_for_item(db, item, 1, codes=[code])
         unit = units[0]
         apply_piece_profile(unit, body.name, body.is_broken, body.damage_note, body.repair_note, body.description)
+        guardar_identidad(unit, body.marca, body.codigo_fabricante, body.extras)
         sync_breakage(db, unit, False)
         content = 1
         if item.inner_quantity:
@@ -2122,6 +2156,16 @@ def update_piece(
         apply_piece_profile(unit, body.name, body.is_broken, body.damage_note, body.repair_note, body.description)
         if body.modelo is not None:
             unit.modelo = (body.modelo or "").strip() or None
+        if body.marca is not None or body.codigo_fabricante is not None or body.extras is not None:
+            item = db.query(models.Item).filter(models.Item.id == unit.item_id).first()
+            if item:
+                exigir_identidad(db, item, body.marca if body.marca is not None else unit.marca, body.codigo_fabricante if body.codigo_fabricante is not None else unit.codigo_fabricante)
+            guardar_identidad(
+                unit,
+                body.marca if body.marca is not None else unit.marca,
+                body.codigo_fabricante if body.codigo_fabricante is not None else unit.codigo_fabricante,
+                body.extras if body.extras is not None else leer_extras(unit.datos_extra),
+            )
         if body.is_broken:
             needs = repuestos.replace_needs(db, unit, [row.model_dump() for row in body.needs])
         else:

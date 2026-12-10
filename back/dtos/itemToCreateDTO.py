@@ -25,11 +25,19 @@ class ItemCreateDTO(ItemBaseDTO):
     entry_note: Optional[str] = None
     entry_person: Optional[str] = None
 
+class ExtraDatoDTO(BaseModel):
+    etiqueta: str = ""
+    valor: str = ""
+
+
 class PieceNameDTO(BaseModel):
     code: Optional[str] = None
     prefix: Optional[str] = None
     name: str
     quantity: Optional[int] = None
+    marca: Optional[str] = None
+    codigo_fabricante: Optional[str] = None
+    extras: Optional[List[ExtraDatoDTO]] = None
 
 
 class UnitContentDTO(BaseModel):
@@ -40,6 +48,9 @@ class UnitContentDTO(BaseModel):
 class UnitRenameDTO(BaseModel):
     id: int
     name: str
+    marca: Optional[str] = None
+    codigo_fabricante: Optional[str] = None
+    extras: Optional[List[ExtraDatoDTO]] = None
 
 
 class ItemUpdateDTO(BaseModel):

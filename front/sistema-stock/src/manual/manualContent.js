@@ -420,11 +420,11 @@ export const MANUAL_SECTIONS = [
           { type: "steps", items: [
             "En el botón **⋯** del producto elegí **Actualizar stock**.",
             "En **Acción** dejá **Agregar stock** y escribí la **Cantidad** de piezas.",
-            "En **Piezas nuevas** aparece una fila por pieza. Completá el **Tipo** (viene uno propuesto) y el **Nombre de la pieza**. Los dos son obligatorios.",
+            "En **Piezas nuevas** aparece una fila por pieza. Completá el **Tipo**. Si es una máquina, herramienta o vehículo, también el nombre con el que la vas a reconocer, la marca y el código del fabricante. Si falta otro dato para buscar la ficha, tocá **Agregar otro dato**.",
             "Tocá **Actualizar stock**. Al final podés imprimir las etiquetas.",
           ] },
           { type: "p", text: "Si el producto todavía no tiene ninguna pieza, también podés agregarla desde el detalle. Ahí además podés cargar descripción, observación y si viene rota." },
-          { type: "tip", text: "Poné un nombre que sirva para reconocerla, por ejemplo \"Amoladora chica Makita verde\"." },
+          { type: "tip", text: "El nombre es para reconocerla en el galpón, por ejemplo \"Amoladora chica del fondo\". La marca y el código son los de la ficha del fabricante, por ejemplo Makita y GA5021C. Si hace falta la tensión u otro dato, tocá Agregar otro dato." },
         ],
         related: ["codigos", "etiquetas", "renombrar"],
       },
@@ -598,6 +598,7 @@ export const MANUAL_SECTIONS = [
           { type: "list", items: [
             "Una variante es un código de fabricante. Dos GWS 700 con distinto código no se mezclan.",
             "La Bosch GWS 700 3601CA30H1 trae la ficha y los manuales oficiales. Los componentes quedan vacíos hasta que alguien los cargue.",
+            "Makita GA5021C, DeWalt DWE4120-AR, Dowen Pagio 9993180, Hamilton HTP001, Einhell 4431154 y Black+Decker WP1500K-AR traen la ficha que publicó cada marca. Esas páginas no traen la lista de componentes, así que queda vacía.",
             "Una equivalencia guarda el estado, la evidencia, la fuente y quién la anotó. Probable o pendiente no se muestran como confirmadas.",
             "Comparar medidas no crea una equivalencia.",
           ] },

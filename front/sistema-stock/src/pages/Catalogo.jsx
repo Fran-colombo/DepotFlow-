@@ -318,13 +318,13 @@ export default function Catalogo() {
                 <div className="border rounded p-2 mb-3">
                   <div className="fw-semibold">Datos leídos, todavía sin guardar</div>
                   {propuesta.aviso_codigo && <p className="mb-1">{propuesta.aviso_codigo}</p>}
-                  <p className="small mb-2">{[propuesta.potencia, propuesta.velocidad, propuesta.tension, propuesta.denominacion, propuesta.observaciones].filter(Boolean).join(" · ") || "La página no trajo datos nuevos."}</p>
+                  <p className="small mb-2">{[propuesta.potencia, propuesta.velocidad, propuesta.tension, propuesta.frecuencia, propuesta.denominacion, propuesta.observaciones].filter(Boolean).join(" · ") || "La página no trajo datos nuevos."}</p>
                   <button
                     className="btn btn-sm btn-outline-primary"
                     type="button"
                     onClick={() => run(async () => {
                       const next = { ...form };
-                      ["potencia", "velocidad", "tension", "denominacion", "observaciones"].forEach((key) => {
+                      ["potencia", "velocidad", "tension", "frecuencia", "denominacion", "observaciones"].forEach((key) => {
                         if (propuesta[key]) next[key] = propuesta[key];
                       });
                       if (propuesta.codigo_fabricante && !propuesta.aviso_codigo) next.codigo_fabricante = propuesta.codigo_fabricante;

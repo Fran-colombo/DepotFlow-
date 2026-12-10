@@ -34,6 +34,7 @@ import ObraPicker from "./ObraPicker";
 import PersonPicker from "./PersonPicker";
 import CodePreview from "./CodePreview";
 import { cleanPrefix, prefixProblem, useCodePreview } from "./pieceCodes";
+import IdentidadHerramienta, { identidadCompleta, identidadPayload, pideFicha } from "./IdentidadHerramienta";
 import TrasladoModal from "./TrasladoModal";
 import NoVolvioModal from "./NoVolvioModal";
 import ActionMenu from "./ActionMenu";
@@ -127,6 +128,9 @@ const PieceCard = ({
   const [noteBusy, setNoteBusy] = useState(false);
   const [localError, setLocalError] = useState("");
   const [draftName, setDraftName] = useState(unit.name || "");
+  const [draftMarca, setDraftMarca] = useState(unit.marca || "");
+  const [draftCodigo, setDraftCodigo] = useState(unit.codigo_fabricante || "");
+  const [draftExtras, setDraftExtras] = useState(Array.isArray(unit.datos_extra) ? unit.datos_extra : []);
   const [draftDescription, setDraftDescription] = useState(unit.description || "");
   const [draftBroken, setDraftBroken] = useState(Boolean(unit.is_broken));
   const [draftDamage, setDraftDamage] = useState(unit.damage_note || "");
@@ -194,6 +198,9 @@ const PieceCard = ({
 
   useEffect(() => {
     setDraftName(unit.name || "");
+    setDraftMarca(unit.marca || "");
+    setDraftCodigo(unit.codigo_fabricante || "");
+    setDraftExtras(Array.isArray(unit.datos_extra) ? unit.datos_extra : []);
     setDraftDescription(unit.description || "");
     setDraftBroken(Boolean(unit.is_broken));
     setDraftDamage(unit.damage_note || "");
@@ -205,7 +212,7 @@ const PieceCard = ({
         : [{ name: "", part_number: "" }],
     );
     setDraftFix("");
-  }, [unit.id, unit.name, unit.description, unit.is_broken, unit.damage_note, unit.repair_note, unit.modelo, unit.needs]);
+  }, [unit.id, unit.name, unit.marca, unit.codigo_fabricante, unit.datos_extra, unit.description, unit.is_broken, unit.damage_note, unit.repair_note, unit.modelo, unit.needs]);
 
   const countsInside = Boolean(item.inner_quantity);
   const depotHere = countsInside ? Math.max(0, Number(unit.quantity) || 0) : (place === "depot" ? 1 : 0);
@@ -258,6 +265,11 @@ const PieceCard = ({
       setLocalError("El nombre de la pieza es obligatorio");
       return;
     }
+    const fichaPieza = pideFicha(item);
+    if (fichaPieza && !identidadCompleta({ name: draftName, marca: draftMarca, codigo: draftCodigo })) {
+      setLocalError("Cada pieza necesita el nombre, la marca y el código del fabricante");
+      return;
+    }
     const closing = Boolean(unit.is_broken) && !draftBroken;
     if (closing && !draftFix.trim()) {
       setLocalError("Contá qué se le hizo");
@@ -279,6 +291,7 @@ const PieceCard = ({
             .map((row) => ({ name: row.name.trim(), part_number: row.part_number.trim() }))
           : [],
         ...(closing ? { fix_note: draftFix.trim() } : {}),
+        ...(fichaPieza ? identidadPayload({ marca: draftMarca, codigo: draftCodigo, extras: draftExtras }) : {}),
       });
       onReload?.();
       const found = Array.isArray(saved?.spare_hints) ? saved.spare_hints.length : 0;
@@ -772,12 +785,29 @@ const PieceCard = ({
             </div>
           )}
           <div className="border rounded p-2 mt-2">
-            <input
-              className="form-control form-control-sm mb-2"
-              value={draftName}
-              placeholder="Nombre de la pieza"
-              onChange={(e) => setDraftName(e.target.value)}
-            />
+            {pideFicha(item) ? (
+              <div className="mb-2">
+                <IdentidadHerramienta
+                  name={draftName}
+                  marca={draftMarca}
+                  codigo={draftCodigo}
+                  extras={draftExtras}
+                  onChange={(patch) => {
+                    if ("name" in patch) setDraftName(patch.name);
+                    if ("marca" in patch) setDraftMarca(patch.marca);
+                    if ("codigo" in patch) setDraftCodigo(patch.codigo);
+                    if ("extras" in patch) setDraftExtras(patch.extras);
+                  }}
+                />
+              </div>
+            ) : (
+              <input
+                className="form-control form-control-sm mb-2"
+                value={draftName}
+                placeholder="Nombre de la pieza"
+                onChange={(e) => setDraftName(e.target.value)}
+              />
+            )}
             <textarea
               className="form-control form-control-sm mb-2"
               rows="2"
@@ -1126,6 +1156,9 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
   const [noVolvioUnit, setNoVolvioUnit] = useState(null);
   const [freshCodes, setFreshCodes] = useState([]);
   const [pieceName, setPieceName] = useState("");
+  const [pieceMarca, setPieceMarca] = useState("");
+  const [pieceCodigo, setPieceCodigo] = useState("");
+  const [pieceExtras, setPieceExtras] = useState([]);
   const [pieceNote, setPieceNote] = useState("");
   const [pieceDescription, setPieceDescription] = useState("");
   const [pieceBroken, setPieceBroken] = useState(false);
@@ -1277,6 +1310,9 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
       .catch(() => setObras([]));
     setFreshCodes([]);
     setPieceName("");
+    setPieceMarca("");
+    setPieceCodigo("");
+    setPieceExtras([]);
     setPieceNote("");
     setPieceDescription("");
     setPieceBroken(false);
@@ -1351,6 +1387,11 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
       setError("El nombre de la pieza es obligatorio");
       return;
     }
+    const fichaPieza = pideFicha(item);
+    if (fichaPieza && !identidadCompleta({ name: pieceName, marca: pieceMarca, codigo: pieceCodigo })) {
+      setError("Cada pieza necesita el nombre, la marca y el código del fabricante");
+      return;
+    }
     const inside = parseInt(pieceInside, 10);
     if (innerQuantity && (!inside || inside < 1)) {
       setError("Indicá cuántos hay adentro");
@@ -1368,8 +1409,12 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
         damage_note: pieceBroken ? pieceDamage.trim() : "",
         repair_note: pieceBroken ? pieceRepair.trim() : "",
         ...(innerQuantity ? { quantity: inside } : {}),
+        ...(fichaPieza ? identidadPayload({ marca: pieceMarca, codigo: pieceCodigo, extras: pieceExtras }) : {}),
       });
       setPieceName("");
+      setPieceMarca("");
+      setPieceCodigo("");
+      setPieceExtras([]);
       setPieceNote("");
     setPieceDescription("");
       setPieceBroken(false);
@@ -2118,6 +2163,9 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                               setOfferAnother(false);
                               setAddingMore(true);
                               setPieceName("");
+                              setPieceMarca("");
+                              setPieceCodigo("");
+                              setPieceExtras([]);
                               setPieceNote("");
     setPieceDescription("");
                               setPieceBroken(false);
@@ -2168,13 +2216,30 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                           <CodePreview prefix={piecePrefixChoice} code={pieceCode} />
                         </div>
                         <div className="mb-2">
-                          <label className="form-label mb-1">Nombre de la pieza</label>
-                          <input
-                            className="form-control"
-                            value={pieceName}
-                            placeholder="Amoladora chica Makita verde"
-                            onChange={(e) => setPieceName(e.target.value)}
-                          />
+                          {pideFicha(item) ? (
+                            <IdentidadHerramienta
+                              name={pieceName}
+                              marca={pieceMarca}
+                              codigo={pieceCodigo}
+                              extras={pieceExtras}
+                              onChange={(patch) => {
+                                if ("name" in patch) setPieceName(patch.name);
+                                if ("marca" in patch) setPieceMarca(patch.marca);
+                                if ("codigo" in patch) setPieceCodigo(patch.codigo);
+                                if ("extras" in patch) setPieceExtras(patch.extras);
+                              }}
+                            />
+                          ) : (
+                            <>
+                              <label className="form-label mb-1">Nombre de la pieza</label>
+                              <input
+                                className="form-control"
+                                value={pieceName}
+                                placeholder="Amoladora chica Makita verde"
+                                onChange={(e) => setPieceName(e.target.value)}
+                              />
+                            </>
+                          )}
                         </div>
                         {innerQuantity && (
                           <div className="mb-2">
@@ -2238,7 +2303,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                         <button
                           type="button"
                           className="btn btn-primary"
-                          disabled={busy || Boolean(prefixProblem(piecePrefixChoice)) || !pieceName.trim() || (innerQuantity && !(parseInt(pieceInside, 10) >= 1))}
+                          disabled={busy || Boolean(prefixProblem(piecePrefixChoice)) || !pieceName.trim() || (pideFicha(item) && !identidadCompleta({ name: pieceName, marca: pieceMarca, codigo: pieceCodigo })) || (innerQuantity && !(parseInt(pieceInside, 10) >= 1))}
                           onClick={savePiece}
                         >
                           Agregar

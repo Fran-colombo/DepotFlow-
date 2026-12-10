@@ -674,6 +674,15 @@ def ensure_inventory_schema():
     if _column_exists("item_units", "id") and not _column_exists("item_units", "modelo"):
         with engine.begin() as conn:
             conn.execute(text("ALTER TABLE item_units ADD COLUMN modelo VARCHAR"))
+    if _column_exists("item_units", "id") and not _column_exists("item_units", "marca"):
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE item_units ADD COLUMN marca VARCHAR"))
+    if _column_exists("item_units", "id") and not _column_exists("item_units", "codigo_fabricante"):
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE item_units ADD COLUMN codigo_fabricante VARCHAR"))
+    if _column_exists("item_units", "id") and not _column_exists("item_units", "datos_extra"):
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE item_units ADD COLUMN datos_extra VARCHAR"))
 
     with engine.begin() as conn:
         conn.execute(text("""
