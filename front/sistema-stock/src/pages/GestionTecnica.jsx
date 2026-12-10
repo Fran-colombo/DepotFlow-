@@ -608,6 +608,18 @@ function HistorialPanel({ unitId, estados, onStatus }) {
   );
 }
 
+function etiquetaManual(nombre) {
+  const file = String(nombre || "");
+  const lower = file.toLowerCase();
+  const garantia = lower.includes("warranty") || lower.includes("vence") || lower.includes("garant");
+  let label = garantia ? "Garantía" : "Manual";
+  const mes = file.match(/_(20\d{2})(\d{2})(?:\.pdf)?$/i);
+  if (mes) return `${label} ${mes[1]}-${mes[2]}`;
+  const vence = file.match(/vence[_ -]+(\d{2})-(\d{2})-(20\d{2})/i);
+  if (vence) return `${label} hasta ${vence[1]}/${vence[2]}/${vence[3]}`;
+  return label;
+}
+
 function DespiecePanel({ unitId, admin }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -669,23 +681,24 @@ function DespiecePanel({ unitId, admin }) {
       {error && <div className="alert alert-danger">{error}</div>}
       {(data.publicado?.productos || []).map((product) => (
         <article key={product.url} className="border rounded p-3 mb-3">
-          <h2 className="h5">{product.titulo}</h2>
-          <p className="small mb-2">
-            Publicado por {data.publicado.fuente || "el fabricante"}.
-            {product.tension_confirmada ? " La tensión coincide con la cargada." : ""}
-            {product.tensiones?.length && !product.tension_confirmada ? ` La página menciona ${product.tensiones.join(" V, ")} V.` : ""}
-          </p>
-          {product.imagen && (
-            <img src={product.imagen} alt={product.titulo} className="img-fluid border rounded mb-3" style={{ maxHeight: 280 }} />
-          )}
-          {(product.manuales || []).slice(0, 1).map((manual) => (
-            <iframe key={manual.url} title={manual.nombre} src={manual.url} className="w-100 border rounded mb-2" style={{ height: 520 }} />
-          ))}
-          <div className="d-flex flex-column gap-1">
-            <a href={product.url} target="_blank" rel="noreferrer">Ver la ficha en el sitio del fabricante</a>
-            {(product.manuales || []).map((manual) => (
-              <a key={manual.url} href={manual.url} target="_blank" rel="noreferrer">{manual.nombre}</a>
-            ))}
+          <div className="d-flex flex-column flex-sm-row gap-3 align-items-start">
+            {product.imagen && (
+              <img src={product.imagen} alt="" className="border rounded bg-white" style={{ width: 160, height: 160, objectFit: "contain" }} />
+            )}
+            <div>
+              <h2 className="h5 mb-1">{product.titulo}</h2>
+              <p className="small text-secondary mb-3">
+                Publicado por {data.publicado.fuente || "el fabricante"}.
+                {product.tension_confirmada ? " La tensión coincide con la cargada." : ""}
+                {product.tensiones?.length && !product.tension_confirmada ? ` La página menciona ${product.tensiones.join(" V, ")} V.` : ""}
+              </p>
+              <div className="d-flex flex-wrap gap-2">
+                <a className="btn btn-sm btn-outline-primary" href={product.url} target="_blank" rel="noreferrer">Ver la ficha en el sitio del fabricante</a>
+                {(product.manuales || []).map((manual) => (
+                  <a key={manual.url} className="btn btn-sm btn-outline-secondary" href={manual.url} target="_blank" rel="noreferrer">{etiquetaManual(manual.nombre)}</a>
+                ))}
+              </div>
+            </div>
           </div>
         </article>
       ))}
