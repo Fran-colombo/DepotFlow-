@@ -611,6 +611,14 @@ export function setUnitLabeled(unitId, labeled) {
   });
 }
 
+export function transformUnit(unitId, data) {
+  return apiFetch(`/units/${unitId}/transform`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+
 export function discardUnit(unitId, data) {
   return apiFetch(`/units/${unitId}/discard`, {
     method: "POST",

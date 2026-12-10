@@ -134,6 +134,7 @@ useEffect(() => {
       case 'descarte': return 'bg-dark text-white';
       case 'no_volvio': return 'bg-secondary text-white';
       case 'uso_galpon': return 'bg-secondary text-white';
+      case 'transformacion': return 'bg-primary text-white';
       default: return 'bg-secondary text-white';
     }
   };
@@ -146,6 +147,7 @@ useEffect(() => {
     if (action === 'descarte') return 'Tirado';
     if (action === 'no_volvio') return 'No volvió';
     if (action === 'uso_galpon') return 'Usado en el galpón';
+    if (action === 'transformacion') return 'Transformado';
     return action || '—';
   };
 
@@ -171,6 +173,9 @@ useEffect(() => {
     }
     if (registro.action === 'uso_galpon') {
       return { className: 'bg-secondary text-white', label: 'Usado' };
+    }
+    if (registro.action === 'transformacion') {
+      return { className: 'bg-primary text-white', label: 'Transformado' };
     }
     if (
       registro.action === 'retiro'
@@ -374,6 +379,7 @@ useEffect(() => {
                 <option value="descarte">Tirado</option>
                 <option value="no_volvio">No volvió</option>
                 <option value="uso_galpon">Usado en el galpón</option>
+                <option value="transformacion">Transformado</option>
               </select>
             </div>
 

@@ -69,6 +69,7 @@ from unit_service import (
     sync_breakage,
     create_units_for_item,
     discard_unit,
+    transform_unit,
     find_unit_by_code,
     change_item_counting,
     identify_current_stock,
@@ -1860,6 +1861,17 @@ class SalvageBody(BaseModel):
     place: Optional[str] = None
 
 
+class TransformPieceBody(BaseModel):
+    name: str = ""
+
+
+class TransformBody(BaseModel):
+    name: str = ""
+    pieces: list[TransformPieceBody] = []
+    discard: bool = False
+    reason: str = ""
+
+
 class DiscardBody(BaseModel):
     person: str
     authorized_by: str
@@ -2002,6 +2014,38 @@ def discard_piece(
         db.rollback()
         raise HTTPException(status_code=e.status_code, detail=e.message)
     return {"code": unit.code}
+
+
+@app.post("/units/{unit_id}/transform")
+def transform_piece(
+    unit_id: int,
+    body: TransformBody,
+    db: item_dependency,
+    current_user: Annotated[dict, Depends(get_current_user)],
+):
+    unit = db.query(models.ItemUnit).filter(models.ItemUnit.id == unit_id).first()
+    if not unit:
+        raise HTTPException(status_code=404, detail="Pieza no encontrada")
+    item = db.query(models.Item).filter(models.Item.id == unit.item_id).first()
+    if not item:
+        raise HTTPException(status_code=404, detail="Item not found")
+    try:
+        result = transform_unit(
+            db,
+            item,
+            unit,
+            body.name,
+            [row.name for row in body.pieces],
+            body.discard,
+            body.reason,
+            current_user["user_id"],
+            get_user_name_by_id(db, current_user["user_id"]),
+        )
+        db.commit()
+    except ItemServiceError as e:
+        db.rollback()
+        raise HTTPException(status_code=e.status_code, detail=e.message)
+    return result
 
 
 @app.put("/units/{unit_id}/zones")

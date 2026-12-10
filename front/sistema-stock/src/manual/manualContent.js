@@ -665,7 +665,8 @@ export const MANUAL_SECTIONS = [
         keywords: ["tirar", "descartar", "baja", "basura", "tirado", "TIRADO", "autorizado", "repuestos", "rescatar", "modelo"],
         body: [
           { type: "p", text: "En un **insumo** (guantes, overoles, lo que no se arregla) **Tirar** está en **Retirar**: elegí **Se tira**, cuántos, **quién** y **por qué**. Baja del stock y el Historial queda **Tirado** con el motivo. Un insumo no rescata repuestos." },
-          { type: "p", text: "En una **herramienta**, **Tirar** (en **Movimientos**) aparece si la pieza está **rota** o **fuera de servicio**." },
+          { type: "p", text: "Una soga no se cuenta en metros: es una pieza. **Transformar** le cambia el nombre a este código (por ejemplo, de soga de 25 m a soga de 10 m). Si se suma otra, esa entra con código nuevo y el stock sube una. **El resto se tira** anota el pedazo que no sirve y no descuenta stock. Una herramienta no se transforma: se tira y lo que se rescata queda como repuesto." },
+          { type: "p", text: "En una **herramienta**, **Tirar** (en **Movimientos**) aparece si la pieza está **rota** o **fuera de servicio**. Ahí se anota qué se rescata. No se transforma en otra medida." },
           { type: "steps", items: [
             "Herramienta: en la pieza abrí **Movimientos** y elegí **Tirar**. Escribí **por qué se tira** (obligatorio) y el **modelo** de esa máquina.",
             "Si se rescata algo, agregá cada repuesto: qué es, el código de pieza si se conoce, la cantidad, en qué modelos entra, dónde queda y una observación (por ejemplo, en mal estado). Se puede dejar en cero. Si la máquina ya se tiró, el repuesto se carga después en **Piezas → Repuestos → Agregar repuesto**.",

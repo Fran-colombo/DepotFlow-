@@ -13,6 +13,7 @@ class ActionEnum(enum.Enum):
     descarte = "descarte"
     no_volvio = "no_volvio"
     uso_galpon = "uso_galpon"
+    transformacion = "transformacion"
 
 class RoleEnum(enum.Enum):
      admin = "admin"

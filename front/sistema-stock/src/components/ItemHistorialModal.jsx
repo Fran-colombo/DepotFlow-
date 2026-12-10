@@ -9,6 +9,7 @@ const actionLabel = (action) => {
   if (action === "descarte") return "Tirado";
   if (action === "no_volvio") return "No volvió";
   if (action === "uso_galpon") return "Usado en el galpón";
+  if (action === "transformacion") return "Transformado";
   return action || "—";
 };
 

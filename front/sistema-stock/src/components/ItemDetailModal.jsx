@@ -6,6 +6,7 @@ import {
   deleteUnitPhoto,
   devolverItem,
   discardUnit,
+  transformUnit,
   markRepuestoUsed,
   getAllItems,
   getItemById,
@@ -52,6 +53,7 @@ const ACTION_LABEL = {
   descarte: "Tirado",
   no_volvio: "No volvió",
   uso_galpon: "Usado en el galpón",
+  transformacion: "Transformado",
 };
 
 const REPAIR_PLACE = "Reparación";
@@ -106,6 +108,7 @@ const PieceCard = ({
   onChangeCategory,
   onMoveShed,
   onDiscard,
+  onTransform,
   onEditQuantity,
   zones = [],
   homeZoneId = null,
@@ -446,7 +449,9 @@ const PieceCard = ({
   const visibleNotes = orderedNotes.slice(0, shownNotes);
   const canEditQty = isAdmin && inner && unit.status !== "consumida" && (place === "depot" || (unit.quantity || 0) === 0);
   const consumable = Boolean(item.is_consumable);
+  const repairablePiece = Boolean(item.is_repairable);
   const canDiscard = Boolean(unit.is_broken) || unit.status === "fuera_de_servicio" || place === "repair" || (consumable && place === "depot");
+  const canTransform = !inner && !consumable && !repairablePiece && place === "depot" && unit.status === "en_stock";
   const canMoveShed = Boolean(onMoveShed) && place !== "repair" && (unit.status === "en_stock" || unit.status === "retirada");
   const hasBreaks = Array.isArray(unit.breaks) && unit.breaks.length > 0;
 
@@ -526,6 +531,10 @@ const PieceCard = ({
                   onNoVolvio && canReturn && { label: "No volvió", onClick: () => onNoVolvio(unit) },
                   onTransfer && { label: "Trasladar a otra obra", onClick: () => onTransfer(unit) },
                   canEditQty && { label: "Actualizar cantidad", onClick: () => onEditQuantity(unit) },
+                  canTransform && {
+                    label: "Transformar",
+                    onClick: () => onTransform?.(unit),
+                  },
                   canDiscard && {
                     label: "Tirar",
                     danger: true,
@@ -1145,6 +1154,12 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
   const [discardModel, setDiscardModel] = useState("");
   const [discardParts, setDiscardParts] = useState([]);
   const [discardError, setDiscardError] = useState("");
+  const [transformPiece, setTransformPiece] = useState(null);
+  const [transformName, setTransformName] = useState("");
+  const [transformPieces, setTransformPieces] = useState([""]);
+  const [transformRest, setTransformRest] = useState(false);
+  const [transformReason, setTransformReason] = useState("");
+  const [transformError, setTransformError] = useState("");
   const [addingMore, setAddingMore] = useState(false);
   const [offerAnother, setOfferAnother] = useState(false);
   const [itemName, setItemName] = useState(item?.name || "");
@@ -1592,6 +1607,58 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
 
   const emptySalvage = () => ({ name: "", part_number: "", quantity: "1", modelos: "", observation: "", place: "" });
 
+  const openTransform = (unit) => {
+    setTransformPiece(unit);
+    setTransformName(unit?.name || "");
+    setTransformPieces([""]);
+    setTransformRest(false);
+    setTransformReason("");
+    setTransformError("");
+  };
+
+  const saveTransform = async (event) => {
+    event.preventDefault();
+    if (!transformPiece || busy) return;
+    const name = transformName.trim();
+    const pieces = transformPieces.map((value) => value.trim()).filter(Boolean);
+    if (!name) {
+      setTransformError("El nombre es obligatorio");
+      return;
+    }
+    if (name === (transformPiece.name || "") && pieces.length === 0 && !transformRest) {
+      setTransformError("Cambiá el nombre o sumá una pieza");
+      return;
+    }
+    if (transformRest && !transformReason.trim()) {
+      setTransformError("Contá por qué se tira el resto");
+      return;
+    }
+    setBusy(true);
+    setTransformError("");
+    try {
+      const result = await transformUnit(transformPiece.id, {
+        name,
+        pieces: pieces.map((entry) => ({ name: entry })),
+        discard: transformRest,
+        reason: transformReason.trim(),
+      });
+      const added = (result?.pieces || []).map((row) => `${row.code} ${row.name}`).join(" y ");
+      const extra = added ? ` Se sumó ${added}.` : "";
+      const dumped = result?.discarded ? " El resto se tiró y el stock no baja." : "";
+      setTransformPiece(null);
+      setFeedback({
+        type: "success",
+        message: `${result?.code || transformPiece.code} ahora es ${result?.name || name}.${extra}${dumped}`,
+      });
+      await reload();
+      onChanged?.();
+    } catch (err) {
+      setTransformError(err.message || "No se pudo transformar");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openDiscard = (unit) => {
     setDiscardPiece(unit);
     setDiscardPerson("");
@@ -1835,7 +1902,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                   <PieceCard
                     key={`${place}-${unit.id}`}
                     unit={unit}
-                    item={{ ...item, inner_quantity: innerQuantity, unit: measureUnit, is_consumable: consumable }}
+                    item={{ ...item, inner_quantity: innerQuantity, unit: measureUnit, is_consumable: consumable, is_repairable: repairable }}
                     place={place}
                     selectable={false}
                     selected={false}
@@ -1863,6 +1930,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                     onChangeCategory={openCategoryMove}
                     onMoveShed={openShedMove}
                     onDiscard={openDiscard}
+                    onTransform={openTransform}
                     zones={shedZones}
                     homeZoneId={item?.zone_id}
                     isAdmin={isAdmin}
@@ -2202,6 +2270,107 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
         </div>
       </div>
     </div>
+    {transformPiece && (
+      <div
+        className="modal show d-block fade"
+        tabIndex="-1"
+        style={{ backgroundColor: "rgba(0,0,0,0.5)", zIndex: 1060 }}
+        onClick={() => !busy && setTransformPiece(null)}
+      >
+        <div className="modal-dialog modal-dialog-centered modal-dialog-scrollable" onClick={(e) => e.stopPropagation()}>
+          <form className="modal-content rounded shadow-lg" onSubmit={saveTransform}>
+            <div className="modal-header">
+              <h5 className="modal-title mb-0">Transformar {transformPiece.code}</h5>
+              <button type="button" className="btn-close" aria-label="Cerrar" disabled={busy} onClick={() => setTransformPiece(null)} />
+            </div>
+            <div className="modal-body">
+              <p className="mb-3">
+                {transformPiece.code}{transformPiece.name ? ` · ${transformPiece.name}` : ""} sigue siendo una pieza.
+                El stock no baja. Si se suma otra, esa lleva código nuevo. El resto que no sirve no cuenta como pieza.
+              </p>
+              <label className="form-label" htmlFor="transform-name">Este código pasa a llamarse</label>
+              <input
+                id="transform-name"
+                className="form-control mb-3"
+                value={transformName}
+                disabled={busy}
+                placeholder="Soga 10 m"
+                onChange={(e) => setTransformName(e.target.value)}
+              />
+              <div className="d-flex justify-content-between align-items-center mb-2">
+                <label className="form-label mb-0">Se suma otra</label>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-secondary"
+                  disabled={busy}
+                  onClick={() => setTransformPieces((prev) => [...prev, ""])}
+                >
+                  Agregar
+                </button>
+              </div>
+              {transformPieces.map((value, index) => (
+                <div className="d-flex gap-2 mb-2" key={`transform-piece-${index}`}>
+                  <input
+                    className="form-control"
+                    value={value}
+                    disabled={busy}
+                    placeholder="Soga 10 m"
+                    onChange={(e) => setTransformPieces((prev) => prev.map((entry, entryIndex) => (
+                      entryIndex === index ? e.target.value : entry
+                    )))}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline-secondary"
+                    disabled={busy}
+                    onClick={() => setTransformPieces((prev) => (
+                      prev.length === 1 ? [""] : prev.filter((_, entryIndex) => entryIndex !== index)
+                    ))}
+                  >
+                    Quitar
+                  </button>
+                </div>
+              ))}
+              <div className="form-check mt-3">
+                <input
+                  id="transform-rest"
+                  type="checkbox"
+                  className="form-check-input"
+                  checked={transformRest}
+                  disabled={busy}
+                  onChange={(e) => setTransformRest(e.target.checked)}
+                />
+                <label className="form-check-label" htmlFor="transform-rest">El resto se tira</label>
+              </div>
+              <div className="form-text mb-2">No descuenta stock: esa parte no queda como pieza.</div>
+              {transformRest && (
+                <>
+                  <label className="form-label" htmlFor="transform-reason">Por qué se tira el resto</label>
+                  <textarea
+                    id="transform-reason"
+                    className="form-control"
+                    rows="2"
+                    value={transformReason}
+                    disabled={busy}
+                    placeholder="Por ejemplo, se cortó y el pedazo no sirve"
+                    onChange={(e) => setTransformReason(e.target.value)}
+                  />
+                </>
+              )}
+              {transformError && <div className="alert alert-danger py-2 mt-3 mb-0">{transformError}</div>}
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-outline-secondary" disabled={busy} onClick={() => setTransformPiece(null)}>
+                Cancelar
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>
+                {busy ? "Guardando…" : "Transformar"}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    )}
     {discardPiece && (
       <div
         className="modal show d-block fade"

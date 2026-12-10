@@ -1003,6 +1003,95 @@ def discard_unit(
     return unit
 
 
+def transform_unit(db: Session, item: models.Item, unit: models.ItemUnit, name: str, pieces, discard: bool, reason: str, user_id: int, user_name: str):
+    if unit.item_id != item.id:
+        raise ItemServiceError("La pieza no pertenece a esta subcategoría")
+    if item.inner_quantity:
+        raise ItemServiceError("Esto se cuenta por la medida de adentro, no se parte en piezas")
+    if not item.track_units:
+        raise ItemServiceError("Esta subcategoría no tiene piezas con código")
+    if unit.status != STATUS_EN_STOCK:
+        raise ItemServiceError("Solo se transforma lo que está en el depósito")
+    from item_categories import category_is_repairable
+    from stock_reservation import reserved_unit_quantity
+
+    if category_is_repairable(db, item.category):
+        raise ItemServiceError("Una herramienta se tira y lo que sirve queda como repuesto")
+    held = int(reserved_unit_quantity(db, unit.id) or 0)
+    if held:
+        raise ItemServiceError("Está preparada para retirar. Cancelalo antes de transformar")
+    new_name = (name or "").strip()
+    if not new_name:
+        raise ItemServiceError("El nombre es obligatorio")
+    extra_names = []
+    for raw in pieces or []:
+        label = raw if isinstance(raw, str) else _field_name(raw)
+        label = (label or "").strip()
+        if label:
+            extra_names.append(label)
+    thrown = bool(discard)
+    why = (reason or "").strip()
+    if thrown and not why:
+        raise ItemServiceError("Contá por qué se tira el resto")
+    if new_name == (unit.name or "").strip() and not extra_names and not thrown:
+        raise ItemServiceError("Cambiá el nombre o sumá una pieza")
+
+    previous_name = (unit.name or "").strip()
+    unit.name = new_name
+    created = []
+    if extra_names:
+        created = create_units_for_item(db, item, len(extra_names), prefix=infer_prefix(db, item))
+        for new_unit, label in zip(created, extra_names):
+            new_unit.name = label
+            new_unit.description = unit.description
+            new_unit.quantity = 1
+        item.actualAmount = (item.actualAmount or 0) + len(created)
+        item.totalAmount = (item.totalAmount or 0) + len(created)
+
+    moment = datetime.now(TIMEZONE)
+    parts = [f"{unit.code} ahora es {new_name}" + (f" (antes {previous_name})" if previous_name and previous_name != new_name else "")]
+    for new_unit, label in zip(created, extra_names):
+        parts.append(f"se sumó {new_unit.code} {label}")
+    note = "Se transformó: " + ". ".join(parts)
+    if thrown:
+        note = f"{note}. El resto se tiró: {why}"
+    elif why:
+        note = f"{note}. {why}"
+    changed = models.History(
+        itemId=item.id,
+        userId=user_id,
+        userName=user_name,
+        personWhoTook=user_name,
+        action=models.ActionEnum.transformacion,
+        amountRetired=len(created),
+        amountNotReturned=0,
+        date=moment,
+        place="Transformado",
+        note=note,
+        turnback=True,
+        turnbackDate=moment,
+        hideFromHistorial=False,
+    )
+    db.add(changed)
+    db.flush()
+    linked = {unit.id: 1}
+    for new_unit in created:
+        linked[new_unit.id] = 1
+    link_history_units(db, changed.id, [unit, *created], linked)
+    return {
+        "code": unit.code,
+        "name": new_name,
+        "discarded": thrown,
+        "pieces": [{"code": new_unit.code, "name": label} for new_unit, label in zip(created, extra_names)],
+    }
+
+
+def _field_name(raw) -> str:
+    if isinstance(raw, dict):
+        return str(raw.get("name") or "")
+    return str(getattr(raw, "name", "") or "")
+
+
 def move_stock_units(db: Session, source: models.Item, target: models.Item, quantity: int, codes=None):
     if quantity <= 0:
         return []

@@ -157,6 +157,7 @@ ACTION_LABELS = {
     "descarte": "Tirado",
     "no_volvio": "No volvió",
     "uso_galpon": "Usado en el galpón",
+    "transformacion": "Transformado",
 }
 
 FINE_STATUS_LABELS = {

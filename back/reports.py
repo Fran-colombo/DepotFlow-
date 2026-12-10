@@ -504,6 +504,7 @@ def report_movimientos(
         "descarte": "Tirados",
         "no_volvio": "No volvió",
         "uso_galpon": "Usado en el galpón",
+        "transformacion": "Transformados",
     }
     totals = []
     for action, count, amount in rows:
