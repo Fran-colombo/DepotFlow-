@@ -671,6 +671,57 @@ def ensure_inventory_schema():
         with engine.begin() as conn:
             conn.execute(text("ALTER TABLE prepared_trips ADD COLUMN name VARCHAR"))
 
+    if _column_exists("item_units", "id") and not _column_exists("item_units", "modelo"):
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE item_units ADD COLUMN modelo VARCHAR"))
+
+    with engine.begin() as conn:
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS repuestos (
+                id INTEGER NOT NULL PRIMARY KEY,
+                name VARCHAR NOT NULL,
+                part_number VARCHAR,
+                quantity INTEGER NOT NULL DEFAULT 1,
+                source_unit_id INTEGER,
+                source_code VARCHAR,
+                source_model VARCHAR,
+                reason VARCHAR,
+                status VARCHAR NOT NULL DEFAULT 'disponible',
+                created_at DATETIME,
+                FOREIGN KEY(source_unit_id) REFERENCES item_units (id)
+            )
+        """))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_repuestos_part_number ON repuestos (part_number)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_repuestos_source_unit_id ON repuestos (source_unit_id)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_repuestos_status ON repuestos (status)"))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS repuesto_modelos (
+                id INTEGER NOT NULL PRIMARY KEY,
+                repuesto_id INTEGER NOT NULL,
+                model_name VARCHAR NOT NULL,
+                model_key VARCHAR NOT NULL,
+                FOREIGN KEY(repuesto_id) REFERENCES repuestos (id)
+            )
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_repuesto_modelos_repuesto_id ON repuesto_modelos (repuesto_id)"
+        ))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_repuesto_modelos_model_key ON repuesto_modelos (model_key)"
+        ))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS pieza_necesidades (
+                id INTEGER NOT NULL PRIMARY KEY,
+                unit_id INTEGER NOT NULL,
+                name VARCHAR NOT NULL,
+                part_number VARCHAR,
+                FOREIGN KEY(unit_id) REFERENCES item_units (id)
+            )
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_pieza_necesidades_unit_id ON pieza_necesidades (unit_id)"
+        ))
+
 
 def ensure_phone_unique_index():
     if not SQLALCHEMY_DATABASE_URL.startswith("sqlite"):

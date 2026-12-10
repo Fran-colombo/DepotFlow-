@@ -6,6 +6,7 @@ import {
   deleteUnitPhoto,
   devolverItem,
   discardUnit,
+  markRepuestoUsed,
   getAllItems,
   getItemById,
   getItemUnits,
@@ -127,7 +128,14 @@ const PieceCard = ({
   const [draftBroken, setDraftBroken] = useState(Boolean(unit.is_broken));
   const [draftDamage, setDraftDamage] = useState(unit.damage_note || "");
   const [draftRepair, setDraftRepair] = useState(unit.repair_note || "");
+  const [draftModel, setDraftModel] = useState(unit.modelo || "");
+  const [draftNeeds, setDraftNeeds] = useState(() => (
+    Array.isArray(unit.needs) && unit.needs.length
+      ? unit.needs.map((row) => ({ name: row.name || "", part_number: row.part_number || "" }))
+      : [{ name: "", part_number: "" }]
+  ));
   const [draftFix, setDraftFix] = useState("");
+  const [usingSpare, setUsingSpare] = useState(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
   const [photos, setPhotos] = useState([]);
@@ -187,8 +195,14 @@ const PieceCard = ({
     setDraftBroken(Boolean(unit.is_broken));
     setDraftDamage(unit.damage_note || "");
     setDraftRepair(unit.repair_note || "");
+    setDraftModel(unit.modelo || "");
+    setDraftNeeds(
+      Array.isArray(unit.needs) && unit.needs.length
+        ? unit.needs.map((row) => ({ name: row.name || "", part_number: row.part_number || "" }))
+        : [{ name: "", part_number: "" }],
+    );
     setDraftFix("");
-  }, [unit.id, unit.name, unit.description, unit.is_broken, unit.damage_note, unit.repair_note]);
+  }, [unit.id, unit.name, unit.description, unit.is_broken, unit.damage_note, unit.repair_note, unit.modelo, unit.needs]);
 
   const countsInside = Boolean(item.inner_quantity);
   const depotHere = countsInside ? Math.max(0, Number(unit.quantity) || 0) : (place === "depot" ? 1 : 0);
@@ -249,18 +263,27 @@ const PieceCard = ({
     setSavingProfile(true);
     setLocalError("");
     try {
-      await updateUnitProfile(unit.id, {
+      const saved = await updateUnitProfile(unit.id, {
         name: draftName.trim(),
         description: draftDescription.trim(),
         is_broken: draftBroken,
         damage_note: draftBroken ? draftDamage.trim() : "",
         repair_note: draftBroken ? draftRepair.trim() : "",
+        modelo: draftModel.trim(),
+        needs: draftBroken
+          ? draftNeeds
+            .filter((row) => row.name.trim())
+            .map((row) => ({ name: row.name.trim(), part_number: row.part_number.trim() }))
+          : [],
         ...(closing ? { fix_note: draftFix.trim() } : {}),
       });
       onReload?.();
+      const found = Array.isArray(saved?.spare_hints) ? saved.spare_hints.length : 0;
       onFeedback?.({
         type: "success",
-        message: closing ? "Se arregló." : "Se guardó la pieza.",
+        message: closing
+          ? "Se arregló."
+          : (found ? `Se guardó la pieza. Hay ${found} repuesto${found === 1 ? "" : "s"} que coincide${found === 1 ? "" : "n"}.` : "Se guardó la pieza."),
       });
     } catch (err) {
       const message = err.message || "No se pudo guardar la pieza";
@@ -268,6 +291,23 @@ const PieceCard = ({
       onFeedback?.({ type: "error", message });
     } finally {
       setSavingProfile(false);
+    }
+  };
+
+  const markSpareUsed = async (spareId) => {
+    if (usingSpare) return;
+    setUsingSpare(spareId);
+    setLocalError("");
+    try {
+      await markRepuestoUsed(spareId);
+      onReload?.();
+      onFeedback?.({ type: "success", message: "El repuesto quedó marcado como usado." });
+    } catch (err) {
+      const message = err.message || "No se pudo marcar el repuesto";
+      setLocalError(message);
+      onFeedback?.({ type: "error", message });
+    } finally {
+      setUsingSpare(null);
     }
   };
 
@@ -604,8 +644,46 @@ const PieceCard = ({
           {unit.is_broken && (
             <div className="alert alert-warning py-2 small mt-2 mb-0">
               <div className="fw-semibold">Rota</div>
+              {unit.modelo && <div>Modelo: {unit.modelo}</div>}
               {unit.damage_note && <div>Qué le pasó: {unit.damage_note}</div>}
               {unit.repair_note && <div>Qué habría que hacer: {unit.repair_note}</div>}
+              {Array.isArray(unit.needs) && unit.needs.length > 0 && (
+                <div>
+                  Haría falta: {unit.needs.map((row) => (
+                    row.part_number ? `${row.name} (${row.part_number})` : row.name
+                  )).join(", ")}
+                </div>
+              )}
+              {Array.isArray(unit.spare_hints) && unit.spare_hints.length > 0 && (
+                <div className="mt-2">
+                  <div className="fw-semibold">Hay repuestos que coinciden</div>
+                  {unit.spare_hints.map((spare) => (
+                    <div key={spare.id} className="mt-1">
+                      <div>
+                        {spare.name}
+                        {spare.part_number ? ` · ${spare.part_number}` : ""}
+                        {spare.quantity > 1 ? ` · ${spare.quantity}` : ""}
+                      </div>
+                      <div>
+                        Salió de {spare.source_code || "una máquina"}
+                        {spare.source_model ? ` (${spare.source_model})` : ""}
+                        {spare.reason ? `. Se tiró porque ${spare.reason}` : ""}
+                      </div>
+                      {Array.isArray(spare.modelos) && spare.modelos.length > 0 && (
+                        <div>Entra en: {spare.modelos.join(", ")}</div>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-dark mt-1"
+                        disabled={usingSpare === spare.id}
+                        onClick={() => markSpareUsed(spare.id)}
+                      >
+                        {usingSpare === spare.id ? "Marcando…" : "Marcar usado"}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
           {orderedNotes.length > 0 && (
@@ -722,6 +800,58 @@ const PieceCard = ({
                   value={draftRepair}
                   onChange={(e) => setDraftRepair(e.target.value)}
                 />
+                <input
+                  className="form-control form-control-sm mb-2"
+                  placeholder="Modelo de esta máquina, por ejemplo Skil 6070"
+                  value={draftModel}
+                  onChange={(e) => setDraftModel(e.target.value)}
+                />
+                <div className="small text-secondary mb-1">Qué haría falta</div>
+                {draftNeeds.map((row, index) => (
+                  <div className="row g-1 mb-1" key={`need-${unit.id}-${index}`}>
+                    <div className="col-6">
+                      <input
+                        className="form-control form-control-sm"
+                        placeholder="Repuesto, por ejemplo rotor"
+                        value={row.name}
+                        onChange={(e) => setDraftNeeds((prev) => prev.map((entry, entryIndex) => (
+                          entryIndex === index ? { ...entry, name: e.target.value } : entry
+                        )))}
+                      />
+                    </div>
+                    <div className="col-4">
+                      <input
+                        className="form-control form-control-sm"
+                        placeholder="Código de pieza"
+                        value={row.part_number}
+                        onChange={(e) => setDraftNeeds((prev) => prev.map((entry, entryIndex) => (
+                          entryIndex === index ? { ...entry, part_number: e.target.value } : entry
+                        )))}
+                      />
+                    </div>
+                    <div className="col-2">
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-secondary w-100"
+                        onClick={() => setDraftNeeds((prev) => (
+                          prev.length === 1 ? [{ name: "", part_number: "" }] : prev.filter((_, entryIndex) => entryIndex !== index)
+                        ))}
+                      >
+                        Quitar
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-secondary mb-2"
+                  onClick={() => setDraftNeeds((prev) => [...prev, { name: "", part_number: "" }])}
+                >
+                  Agregar repuesto
+                </button>
+                <div className="form-text mb-2">
+                  Avisa solo si el código de pieza es el mismo, o si este modelo está anotado en un repuesto con el mismo nombre. Sin modelo, solo mira el código.
+                </div>
               </>
             )}
             {unit.is_broken && !draftBroken && (
@@ -1009,6 +1139,9 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
   const [discardPiece, setDiscardPiece] = useState(null);
   const [discardPerson, setDiscardPerson] = useState("");
   const [discardAuthorized, setDiscardAuthorized] = useState("");
+  const [discardReason, setDiscardReason] = useState("");
+  const [discardModel, setDiscardModel] = useState("");
+  const [discardParts, setDiscardParts] = useState([]);
   const [discardError, setDiscardError] = useState("");
   const [addingMore, setAddingMore] = useState(false);
   const [offerAnother, setOfferAnother] = useState(false);
@@ -1455,10 +1588,15 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
     printLabels(item.name, codes, item.category || "");
   };
 
+  const emptySalvage = () => ({ name: "", part_number: "", quantity: "1", modelos: "" });
+
   const openDiscard = (unit) => {
     setDiscardPiece(unit);
     setDiscardPerson("");
     setDiscardAuthorized("");
+    setDiscardReason("");
+    setDiscardModel(unit?.modelo || "");
+    setDiscardParts([]);
     setDiscardError("");
   };
 
@@ -1469,12 +1607,37 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
       setDiscardError("Indicá quién la tira y quién autoriza");
       return;
     }
+    if (!discardReason.trim()) {
+      setDiscardError("Contá por qué se tira");
+      return;
+    }
+    const salvaged = [];
+    for (const row of discardParts) {
+      const name = row.name.trim();
+      const part = row.part_number.trim();
+      const modelos = row.modelos.split(",").map((entry) => entry.trim()).filter(Boolean);
+      if (!name && !part && modelos.length === 0) continue;
+      if (!name) {
+        setDiscardError("Cada repuesto rescatado necesita un nombre");
+        return;
+      }
+      const quantity = parseInt(row.quantity, 10);
+      salvaged.push({
+        name,
+        part_number: part,
+        quantity: quantity > 0 ? quantity : 1,
+        modelos,
+      });
+    }
     setBusy(true);
     setDiscardError("");
     try {
       const result = await discardUnit(discardPiece.id, {
         person: discardPerson.trim(),
         authorized_by: discardAuthorized.trim(),
+        reason: discardReason.trim(),
+        modelo: discardModel.trim(),
+        repuestos: salvaged,
       });
       setDiscardPiece(null);
       setFeedback({
@@ -2040,15 +2203,107 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
         style={{ backgroundColor: "rgba(0,0,0,0.5)", zIndex: 1060 }}
         onClick={() => !busy && setDiscardPiece(null)}
       >
-        <div className="modal-dialog modal-dialog-centered" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable" onClick={(e) => e.stopPropagation()}>
           <form className="modal-content rounded shadow-lg" onSubmit={saveDiscard}>
             <div className="modal-header">
               <h5 className="modal-title mb-0">Tirar {discardPiece.code}</h5>
               <button type="button" className="btn-close" aria-label="Cerrar" disabled={busy} onClick={() => setDiscardPiece(null)}></button>
             </div>
             <div className="modal-body">
-              <p className="mb-3">Deja de verse en el stock. El código pasa a empezar con TIRADO- y el anterior queda libre.</p>
-              <label className="form-label">Quién la tira</label>
+              <p className="mb-3">Deja de verse en el stock. El código pasa a empezar con TIRADO- y el anterior queda libre. Lo que se rescata queda en Repuestos y solo se ofrece si el código de pieza o el modelo coinciden.</p>
+              <label className="form-label" htmlFor="discard-reason">Por qué se tira</label>
+              <textarea
+                id="discard-reason"
+                className="form-control mb-3"
+                rows="2"
+                value={discardReason}
+                disabled={busy}
+                placeholder="Por ejemplo: se fundió el estator y sale más caro arreglarlo"
+                onChange={(e) => setDiscardReason(e.target.value)}
+              />
+              <label className="form-label" htmlFor="discard-model">Modelo de esta máquina</label>
+              <input
+                id="discard-model"
+                className="form-control mb-3"
+                value={discardModel}
+                disabled={busy}
+                placeholder="Por ejemplo Skil 6070"
+                onChange={(e) => setDiscardModel(e.target.value)}
+              />
+              <div className="d-flex justify-content-between align-items-center mb-2">
+                <label className="form-label mb-0">Repuestos que se rescatan</label>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-secondary"
+                  disabled={busy}
+                  onClick={() => setDiscardParts((prev) => [...prev, emptySalvage()])}
+                >
+                  Agregar
+                </button>
+              </div>
+              {discardParts.length === 0 && (
+                <div className="form-text mb-3">Se puede tirar sin rescatar nada.</div>
+              )}
+              {discardParts.map((row, index) => (
+                <div className="border rounded p-2 mb-2" key={`salvage-${index}`}>
+                  <div className="row g-2">
+                    <div className="col-12 col-md-6">
+                      <input
+                        className="form-control form-control-sm"
+                        placeholder="Qué es: carbones, switch, mandril, rotor"
+                        value={row.name}
+                        disabled={busy}
+                        onChange={(e) => setDiscardParts((prev) => prev.map((entry, entryIndex) => (
+                          entryIndex === index ? { ...entry, name: e.target.value } : entry
+                        )))}
+                      />
+                    </div>
+                    <div className="col-8 col-md-4">
+                      <input
+                        className="form-control form-control-sm"
+                        placeholder="Código de pieza, si se conoce"
+                        value={row.part_number}
+                        disabled={busy}
+                        onChange={(e) => setDiscardParts((prev) => prev.map((entry, entryIndex) => (
+                          entryIndex === index ? { ...entry, part_number: e.target.value } : entry
+                        )))}
+                      />
+                    </div>
+                    <div className="col-4 col-md-2">
+                      <input
+                        className="form-control form-control-sm"
+                        inputMode="numeric"
+                        placeholder="Cant."
+                        value={row.quantity}
+                        disabled={busy}
+                        onChange={(e) => setDiscardParts((prev) => prev.map((entry, entryIndex) => (
+                          entryIndex === index ? { ...entry, quantity: e.target.value } : entry
+                        )))}
+                      />
+                    </div>
+                    <div className="col-12">
+                      <input
+                        className="form-control form-control-sm"
+                        placeholder="En qué modelos entra, separados por coma. Por ejemplo Skil 6070, Skil 6460"
+                        value={row.modelos}
+                        disabled={busy}
+                        onChange={(e) => setDiscardParts((prev) => prev.map((entry, entryIndex) => (
+                          entryIndex === index ? { ...entry, modelos: e.target.value } : entry
+                        )))}
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-link btn-sm px-0"
+                    disabled={busy}
+                    onClick={() => setDiscardParts((prev) => prev.filter((_, entryIndex) => entryIndex !== index))}
+                  >
+                    Quitar
+                  </button>
+                </div>
+              ))}
+              <label className="form-label mt-2">Quién la tira</label>
               <PersonPicker value={discardPerson} onChange={setDiscardPerson} disabled={busy} />
               <label className="form-label mt-3">Autorizado por</label>
               <PersonPicker value={discardAuthorized} onChange={setDiscardAuthorized} disabled={busy} />

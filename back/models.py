@@ -207,6 +207,41 @@ class ItemUnit(Base):
     labeled = Column(Boolean, default=False, nullable=False)
     damage_note = Column(String, nullable=True)
     repair_note = Column(String, nullable=True)
+    modelo = Column(String, nullable=True)
+
+
+class Repuesto(Base):
+    __tablename__ = "repuestos"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False)
+    part_number = Column(String, nullable=True, index=True)
+    quantity = Column(Integer, nullable=False, default=1)
+    source_unit_id = Column(Integer, ForeignKey("item_units.id"), nullable=True, index=True)
+    source_code = Column(String, nullable=True)
+    source_model = Column(String, nullable=True)
+    reason = Column(String, nullable=True)
+    status = Column(String, nullable=False, default="disponible", index=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    modelos = relationship("RepuestoModelo", cascade="all, delete-orphan")
+
+
+class RepuestoModelo(Base):
+    __tablename__ = "repuesto_modelos"
+
+    id = Column(Integer, primary_key=True, index=True)
+    repuesto_id = Column(Integer, ForeignKey("repuestos.id"), nullable=False, index=True)
+    model_name = Column(String, nullable=False)
+    model_key = Column(String, nullable=False, index=True)
+
+
+class PiezaNecesidad(Base):
+    __tablename__ = "pieza_necesidades"
+
+    id = Column(Integer, primary_key=True, index=True)
+    unit_id = Column(Integer, ForeignKey("item_units.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    part_number = Column(String, nullable=True)
 
 
 class UnitPhoto(Base):

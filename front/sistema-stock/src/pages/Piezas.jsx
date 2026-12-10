@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import Dashboard from "./Dashboard";
-import { exportPieces, getItemById, getItemImageUrl, getPiecePlaces, getUnitImageUrl, retirarItem, searchPieces, setUnitLabeled, sharePiecesCatalog } from "../api/items";
+import { exportPieces, getItemById, getItemImageUrl, getPiecePlaces, getUnitImageUrl, listRepuestos, markRepuestoUsed, retirarItem, searchPieces, setUnitLabeled, sharePiecesCatalog } from "../api/items";
 import { getCategories } from "../api/categories";
 import { getObras } from "../api/obras";
 import { getSheds } from "../api/sheds";
@@ -20,6 +21,133 @@ const SITUATIONS = [
   ["sin_stock", "Sin stock"],
 ];
 
+const TABS = [
+  ["maquinas", "Máquinas y herramientas"],
+  ["productos", "Productos"],
+  ["repuestos", "Repuestos"],
+];
+
+const RepuestosPanel = () => {
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("disponible");
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [usingId, setUsingId] = useState(null);
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      setLoading(true);
+      listRepuestos(query, status)
+        .then((res) => {
+          if (!cancelled) setRows(Array.isArray(res?.data) ? res.data : []);
+        })
+        .catch((err) => {
+          if (!cancelled) {
+            setRows([]);
+            setError(err.message || "No se pudieron cargar los repuestos");
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, status, revision]);
+
+  const markUsed = async (row) => {
+    if (usingId) return;
+    setUsingId(row.id);
+    setError("");
+    setNotice("");
+    try {
+      await markRepuestoUsed(row.id);
+      setNotice(`${row.name} quedó usado.`);
+      setRevision((value) => value + 1);
+    } catch (err) {
+      setError(err.message || "No se pudo marcar el repuesto");
+    } finally {
+      setUsingId(null);
+    }
+  };
+
+  return (
+    <>
+      <div className="mb-3">
+        <label className="form-label" htmlFor="spare-filter">Buscar</label>
+        <input
+          id="spare-filter"
+          className="form-control"
+          placeholder="Nombre, código de pieza, modelo o máquina"
+          value={query}
+          onChange={(e) => {
+            setError("");
+            setNotice("");
+            setQuery(e.target.value);
+          }}
+        />
+        <div className="mt-2" style={{ maxWidth: 240 }}>
+          <label className="form-label" htmlFor="spare-status">Estado</label>
+          <select
+            id="spare-status"
+            className="form-select"
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+          >
+            <option value="disponible">Disponibles</option>
+            <option value="usado">Usados</option>
+            <option value="">Todos</option>
+          </select>
+        </div>
+      </div>
+      {error && <div className="alert alert-danger py-2">{error}</div>}
+      {notice && <div className="alert alert-success py-2">{notice}</div>}
+      {loading && <p className="text-secondary">Cargando…</p>}
+      {!loading && rows.length === 0 && <p className="text-secondary">No hay repuestos con ese filtro.</p>}
+      <div className="row g-3">
+        {rows.map((row) => (
+          <div className="col-12 col-md-6 col-xl-4" key={row.id}>
+            <div className="border rounded p-3 h-100">
+              <div className="d-flex justify-content-between gap-2">
+                <div className="fw-semibold">{row.name}</div>
+                <span className={`badge ${row.status === "disponible" ? "text-bg-success" : "text-bg-secondary"}`}>
+                  {row.status === "disponible" ? "Disponible" : "Usado"}
+                </span>
+              </div>
+              {row.part_number && <div className="small">Código {row.part_number}</div>}
+              {row.quantity > 1 && <div className="small">Cantidad {row.quantity}</div>}
+              <div className="small mt-1">
+                Salió de {row.source_code || "una máquina"}
+                {row.source_model ? ` (${row.source_model})` : ""}
+              </div>
+              {row.reason && <div className="small">Se tiró porque {row.reason}</div>}
+              <div className="small">
+                Entra en: {Array.isArray(row.modelos) && row.modelos.length ? row.modelos.join(", ") : "no se anotó ningún modelo"}
+              </div>
+              {row.status === "disponible" && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline-dark mt-2"
+                  disabled={usingId === row.id}
+                  onClick={() => markUsed(row)}
+                >
+                  {usingId === row.id ? "Marcando…" : "Marcar usado"}
+                </button>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+};
+
 const chosenSnapshot = (piece) => ({
   id: piece.id,
   code: piece.code,
@@ -31,6 +159,9 @@ const chosenSnapshot = (piece) => ({
 });
 
 const Piezas = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = TABS.some(([value]) => value === searchParams.get("tab")) ? searchParams.get("tab") : "maquinas";
+  const family = tab === "productos" ? "productos" : "maquinas";
   const [query, setQuery] = useState("");
   const [broken, setBroken] = useState(false);
   const [withoutImage, setWithoutImage] = useState(false);
@@ -60,8 +191,11 @@ const Piezas = () => {
   const [retireError, setRetireError] = useState("");
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ totalPages: 1, totalRecords: 0 });
-  const filters = { broken, withoutImage, unlabeled, situation, obra, category, shedId };
+  const filters = { broken, withoutImage, unlabeled, situation, obra, category, shedId, family: tab === "repuestos" ? "" : family };
   const filtering = Boolean(query.trim() || broken || withoutImage || unlabeled || situation || obra || category || shedId);
+  const visibleCategories = categories.filter((row) => (
+    tab === "productos" ? Boolean(row.is_consumable) : !row.is_consumable
+  ));
   const canExport = filtering;
   const retireable = useMemo(
     () => chosen.filter((piece) => piece.status === "en_stock" && piece.item_id),
@@ -207,13 +341,14 @@ const Piezas = () => {
 
   useEffect(() => {
     setPage(1);
-  }, [query, broken, withoutImage, unlabeled, situation, obra, category, shedId]);
+  }, [query, broken, withoutImage, unlabeled, situation, obra, category, shedId, tab]);
 
   useEffect(() => {
+    if (tab === "repuestos") return undefined;
     let cancelled = false;
     const timer = setTimeout(() => {
       setLoading(true);
-      searchPieces(query, { broken, withoutImage, unlabeled, situation, obra, category, shedId }, page, 20)
+      searchPieces(query, { broken, withoutImage, unlabeled, situation, obra, category, shedId, family }, page, 20)
         .then((res) => {
           if (!cancelled) {
             setPieces(Array.isArray(res?.data) ? res.data : []);
@@ -237,7 +372,17 @@ const Piezas = () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, broken, withoutImage, unlabeled, situation, obra, category, shedId, revision, page]);
+  }, [query, broken, withoutImage, unlabeled, situation, obra, category, shedId, family, revision, page, tab]);
+
+  const openTab = (next) => {
+    const params = new URLSearchParams(searchParams);
+    params.set("tab", next);
+    setSearchParams(params, { replace: true });
+    setCategory("");
+    setPage(1);
+    setError("");
+    setNotice("");
+  };
 
   const openPiece = async (piece) => {
     setError("");
@@ -257,6 +402,20 @@ const Piezas = () => {
 
   return (
     <Dashboard title="Piezas">
+      <div className="d-flex flex-wrap gap-2 mb-3">
+        {TABS.map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            className={`btn btn-sm ${tab === value ? "btn-primary" : "btn-outline-primary"}`}
+            onClick={() => openTab(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === "repuestos" ? <RepuestosPanel /> : (
+      <>
       <div className="mb-4">
         <label className="form-label" htmlFor="piece-filter">Buscar</label>
         <input
@@ -315,7 +474,7 @@ const Piezas = () => {
               }}
             >
               <option value="">Todas</option>
-              {categories.map((row) => (
+              {visibleCategories.map((row) => (
                 <option key={row.id} value={row.name}>{row.label || row.name}</option>
               ))}
             </select>
@@ -452,8 +611,8 @@ const Piezas = () => {
       ) : pieces.length === 0 ? (
         <p className="app-muted mb-0">
           {filtering
-            ? "No hay piezas con código ni productos por cantidad con eso."
-            : "No hay piezas ni productos por cantidad."}
+            ? "No hay piezas con código con eso."
+            : "No hay piezas con código."}
         </p>
       ) : (
         <div className="row g-3">
@@ -579,6 +738,8 @@ const Piezas = () => {
             </button>
           </div>
         </div>
+      )}
+      </>
       )}
 
       {detail?.item && (

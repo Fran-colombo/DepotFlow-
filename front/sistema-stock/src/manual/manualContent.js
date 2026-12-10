@@ -30,7 +30,7 @@ export const MANUAL_SECTIONS = [
           { type: "list", items: [
             "**Manual de uso**: esta guía.",
             "**Productos**: todo el inventario. Desde acá se retira, se devuelve, se carga stock y se ve el detalle de cada cosa.",
-            "**Piezas**: buscar una pieza puntual por su código, ver las rotas o las que no tienen foto.",
+            "**Piezas**: tres solapas. Máquinas y herramientas, productos con código que no vuelven, y los repuestos rescatados al tirar una máquina.",
             "**Autos**: salidas de autos y carros, kilómetros, service y multas.",
             "**Existencias**: qué hay ahora en una obra o en un depósito, para mover varias cosas juntas.",
             "**Historial**: todos los movimientos que se hicieron y los remitos.",
@@ -546,10 +546,14 @@ export const MANUAL_SECTIONS = [
       {
         id: "pantalla-piezas",
         title: "La pantalla Piezas",
-        summary: "Buscar por código o por un nombre parecido, y filtrar por dónde está.",
-        keywords: ["piezas", "buscar código", "rotas", "sin foto", "exportar", "excel", "filtro", "obra", "stock", "fuera de servicio", "compartir", "whatsapp", "pdf", "lista"],
+        summary: "Tres solapas: máquinas, productos con código y repuestos rescatados.",
+        keywords: ["piezas", "buscar código", "rotas", "sin foto", "exportar", "excel", "filtro", "obra", "stock", "fuera de servicio", "compartir", "whatsapp", "pdf", "lista", "repuestos", "máquinas", "productos"],
         body: [
           { type: "list", items: [
+            "**Máquinas y herramientas**: las piezas con código cuya categoría no es un insumo.",
+            "**Productos**: las piezas con código de categorías que no vuelven, como guantes u overoles.",
+            "**Repuestos**: lo que se rescató al tirar una máquina. Muestra si está disponible o usado, de qué máquina salió, por qué se tiró y en qué modelos entra. **Marcar usado** se hace a mano: no se descuenta solo.",
+            "En Productos hay un acceso **Repuestos** que abre esa misma solapa.",
             "**Buscar**: código, nombre de la pieza, nombre del producto, descripción u otros nombres. Si la palabra no es idéntica pero es parecida o un sinónimo (codo y curva, caño y tubo), también aparece.",
             "**Situación**: todas, en depósito, fuera del depósito, en obra, fuera de servicio, usadas, con stock o sin stock.",
             "**Obra**: una obra en particular, también si ya finalizó y todavía tiene piezas afuera.",
@@ -644,8 +648,10 @@ export const MANUAL_SECTIONS = [
           { type: "steps", items: [
             "En la tarjeta de la pieza, tildá **Rota**.",
             "Escribí **Qué le pasó** y **Qué habría que hacer**.",
+            "Si es una máquina, poné el **modelo** y **qué haría falta** (nombre y, si se conoce, el código de pieza).",
             "Tocá **Guardar pieza**.",
           ] },
+          { type: "p", text: "Si hay un repuesto disponible que coincide, el detalle avisa qué hay, de qué máquina salió, por qué se tiró esa y en qué modelos entra. Coincide solo el mismo código de pieza, o el mismo nombre cuando el modelo de esta máquina está anotado en ese repuesto. No compara medidas sueltas. **Marcar usado** no se hace solo." },
           { type: "p", text: "Cuando esté arreglada, destildá **Rota**, escribí **Qué se le hizo** (obligatorio) y tocá **Se arregló**. Si vuelve de reparación, esa pregunta aparece al elegir **Volver al depósito**." },
           { type: "p", text: "**Movimientos → Ver roturas** muestra todas las roturas que tuvo la pieza, abiertas y arregladas." },
           { type: "warn", text: "Marcarla rota no la saca del depósito: se puede seguir retirando. Si la llevan a arreglar, usá **Retirar** con **Llevar a reparar**." },
@@ -656,12 +662,14 @@ export const MANUAL_SECTIONS = [
         id: "tirar",
         title: "Tirar una pieza",
         summary: "Dar de baja una pieza rota o que no tiene arreglo.",
-        keywords: ["tirar", "descartar", "baja", "basura", "tirado", "TIRADO", "autorizado"],
+        keywords: ["tirar", "descartar", "baja", "basura", "tirado", "TIRADO", "autorizado", "repuestos", "rescatar", "modelo"],
         body: [
-          { type: "p", text: "En un **insumo** (guantes, overoles, lo que no se arregla) **Tirar** está en **Retirar**: elegí **Se tira**, cuántos, **quién** y **por qué**. Baja del stock y el Historial queda **Tirado** con el motivo." },
+          { type: "p", text: "En un **insumo** (guantes, overoles, lo que no se arregla) **Tirar** está en **Retirar**: elegí **Se tira**, cuántos, **quién** y **por qué**. Baja del stock y el Historial queda **Tirado** con el motivo. Un insumo no rescata repuestos." },
           { type: "p", text: "En una **herramienta**, **Tirar** (en **Movimientos**) aparece si la pieza está **rota** o **fuera de servicio**." },
           { type: "steps", items: [
-            "Herramienta: en la pieza abrí **Movimientos** y elegí **Tirar**. Elegí **Quién la tira** y **Autorizado por**. Los dos son obligatorios.",
+            "Herramienta: en la pieza abrí **Movimientos** y elegí **Tirar**. Escribí **por qué se tira** (obligatorio) y el **modelo** de esa máquina.",
+            "Si se rescata algo, agregá cada repuesto: qué es, el código de pieza si se conoce, la cantidad y en qué modelos entra (por ejemplo Skil 6070, Skil 6460). Se puede dejar en cero. Sin esa lista no se ofrece por nombre. Si tiene código de pieza, sí se ofrece cuando otra máquina pide ese mismo código.",
+            "Elegí **Quién la tira** y **Autorizado por**. Los dos son obligatorios.",
             "Insumo: en **Retirar** o **Movimientos → Tirar** elegí **Se tira**, escribí por qué y confirmá.",
           ] },
           { type: "p", text: "Una herramienta tirada deja de verse en el stock, baja del total y su código pasa a empezar con **TIRADO-**. Un insumo tirado baja la cantidad y queda en el Historial como **Tirado**." },
@@ -1133,7 +1141,7 @@ export const MANUAL_SECTIONS = [
         body: [
           { type: "compare", rows: [
             { name: "Productos", text: "El catálogo completo, producto por producto, con lo que hay en depósito y en total. Desde acá se hace casi todo." },
-            { name: "Piezas", text: "Cada pieza con código, una por una. Ideal para buscar un código, ver las rotas o las que no tienen foto." },
+            { name: "Piezas", text: "Tres solapas en la misma pantalla: máquinas y herramientas con código, productos con código que no vuelven, y repuestos rescatados. Sirve para buscar un código, ver las rotas o lo que se puede reutilizar." },
             { name: "Existencias", text: "Todo lo que hay en un lugar puntual (una obra o un depósito), para controlar o mover varias cosas juntas." },
           ] },
         ],

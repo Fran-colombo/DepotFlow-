@@ -572,6 +572,7 @@ function pieceParams(q, options) {
   if (options.obra) params.set("obra", options.obra);
   if (options.category) params.set("category", options.category);
   if (options.shedId) params.set("shed_id", String(options.shedId));
+  if (options.family) params.set("family", options.family);
   return params;
 }
 
@@ -616,6 +617,18 @@ export function discardUnit(unitId, data) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
+}
+
+export function listRepuestos(q = "", status = "") {
+  const params = new URLSearchParams();
+  const text = (q || "").trim();
+  if (text) params.set("q", text);
+  if (status) params.set("status", status);
+  return apiFetch(`/repuestos?${params.toString()}`);
+}
+
+export function markRepuestoUsed(repuestoId) {
+  return apiFetch(`/repuestos/${repuestoId}/usar`, { method: "POST" });
 }
 
 export async function searchPieces(q = "", options = {}, page = 1, pageSize = 20) {

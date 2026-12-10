@@ -144,6 +144,8 @@ app.include_router(sysadmin.router)
 app.include_router(transportes.router)
 app.include_router(reports.router)
 app.include_router(preparados.router)
+import repuestos
+app.include_router(repuestos.router)
 
 models.Base.metadata.create_all(bind=engine)
 ensure_zone_schema()
@@ -1005,11 +1007,33 @@ def _piece_place(unit: models.ItemUnit, item: models.Item | None, places) -> str
     return " · ".join(names) if names else "En obra"
 
 
-def _pieces_active(text, broken, without_image, situation, obra, category, shed_id, unlabeled=False):
-    return bool(text or broken or without_image or situation or obra or category or shed_id or unlabeled)
+def _pieces_active(text, broken, without_image, situation, obra, category, shed_id, unlabeled=False, family=""):
+    return bool(
+        text or broken or without_image or situation or obra or category or shed_id or unlabeled
+        or (family or "").strip() in ("maquinas", "productos")
+    )
 
 
-def _pieces_query(db, broken, without_image, situation, obra, category, shed_id, unlabeled=False):
+def _consumable_category_names(db):
+    return [
+        row.name
+        for row in db.query(models.Category).filter(models.Category.is_consumable.is_(True)).all()
+    ]
+
+
+def _apply_piece_family(query, db, family):
+    family = (family or "").strip()
+    if family not in ("maquinas", "productos"):
+        return query
+    names = _consumable_category_names(db)
+    if family == "productos":
+        return query.filter(models.Item.category.in_(names or ["__ninguna__"]))
+    if not names:
+        return query
+    return query.filter(or_(models.Item.category.is_(None), models.Item.category.notin_(names)))
+
+
+def _pieces_query(db, broken, without_image, situation, obra, category, shed_id, unlabeled=False, family=""):
     query = (
         db.query(models.ItemUnit, models.Item)
         .join(models.Item, models.Item.id == models.ItemUnit.item_id)
@@ -1063,7 +1087,7 @@ def _pieces_query(db, broken, without_image, situation, obra, category, shed_id,
         ))
     if unlabeled:
         query = query.filter(models.ItemUnit.labeled.is_(False))
-    return query
+    return _apply_piece_family(query, db, family)
 
 
 def _pieces_rows(query, text, limit=None):
@@ -1241,10 +1265,11 @@ def _serialize_piece_item(item, pending_places, reserved=0):
     }
 
 
-def _combined_piece_entries(db, text, broken, without_image, unlabeled, situation, obra, category, shed_id):
-    query = _pieces_query(db, broken, without_image, situation, obra, category, shed_id, unlabeled)
+def _combined_piece_entries(db, text, broken, without_image, unlabeled, situation, obra, category, shed_id, family=""):
+    query = _pieces_query(db, broken, without_image, situation, obra, category, shed_id, unlabeled, family)
     unit_rows = _pieces_rows(query, text)
-    quantity_items = _quantity_item_rows(
+    coded_only = (family or "").strip() in ("maquinas", "productos")
+    quantity_items = [] if coded_only else _quantity_item_rows(
         db, text, situation, obra, category, shed_id, broken, without_image, unlabeled
     )
     entries = []
@@ -1272,6 +1297,7 @@ def list_pieces(
     obra: str = "",
     category: str = "",
     shed_id: Optional[int] = None,
+    family: str = "",
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     limit: int = Query(20, ge=1, le=500),
@@ -1280,8 +1306,9 @@ def list_pieces(
     situation = (situation or "").strip()
     obra = (obra or "").strip()
     category = (category or "").strip()
+    family = (family or "").strip()
     entries = _combined_piece_entries(
-        db, text, broken, without_image, unlabeled, situation, obra, category, shed_id
+        db, text, broken, without_image, unlabeled, situation, obra, category, shed_id, family
     )
     size = min(page_size or limit, 100)
     total_records = len(entries)
@@ -1612,15 +1639,17 @@ def export_pieces(
     obra: str = "",
     category: str = "",
     shed_id: Optional[int] = None,
+    family: str = "",
 ):
     text = (q or "").strip()
     situation = (situation or "").strip()
     obra = (obra or "").strip()
     category = (category or "").strip()
-    if not _pieces_active(text, broken, without_image, situation, obra, category, shed_id, unlabeled):
+    family = (family or "").strip()
+    if not _pieces_active(text, broken, without_image, situation, obra, category, shed_id, unlabeled, family):
         raise HTTPException(status_code=400, detail="Elegí un filtro o un texto para exportar")
     entries = _combined_piece_entries(
-        db, text, broken, without_image, unlabeled, situation, obra, category, shed_id
+        db, text, broken, without_image, unlabeled, situation, obra, category, shed_id, family
     )
     unit_rows = [(unit, item) for kind, _rank, _key, unit, item in entries if kind == "unit"]
     away_ids = [
@@ -1751,6 +1780,7 @@ def list_item_units(
     }
     counts = photo_counts(db, unit_ids)
     reserved_by_unit = reserved_unit_quantities(db, unit_ids)
+    break_hints = repuestos.hints_by_unit(db, units)
     payload = []
     for unit in units:
         places = places_by_unit.get(unit.id, [])
@@ -1780,6 +1810,9 @@ def list_item_units(
             "history": history_by_unit.get(unit.id, []),
             "depot_zones": depot_by_unit.get(unit.id, []),
             "breaks": breaks.get(unit.id, []),
+            "modelo": break_hints.get(unit.id, {}).get("modelo", unit.modelo or ""),
+            "needs": break_hints.get(unit.id, {}).get("needs", []),
+            "spare_hints": break_hints.get(unit.id, {}).get("spare_hints", []),
         })
     return {
         "track_units": bool(item.track_units),
@@ -1818,9 +1851,24 @@ class UnitZonesBody(BaseModel):
     places: list[ZonePlaceBody]
 
 
+class SalvageBody(BaseModel):
+    name: str = ""
+    part_number: Optional[str] = None
+    quantity: Optional[int] = 1
+    modelos: list[str] = []
+
+
 class DiscardBody(BaseModel):
     person: str
     authorized_by: str
+    reason: str = ""
+    modelo: Optional[str] = None
+    repuestos: list[SalvageBody] = []
+
+
+class NeedBody(BaseModel):
+    name: str = ""
+    part_number: Optional[str] = None
 
 
 class PieceUpdateBody(BaseModel):
@@ -1830,6 +1878,8 @@ class PieceUpdateBody(BaseModel):
     damage_note: Optional[str] = None
     repair_note: Optional[str] = None
     fix_note: Optional[str] = None
+    modelo: Optional[str] = None
+    needs: list[NeedBody] = []
 
 
 def _piece_response(unit) -> dict:
@@ -1940,6 +1990,9 @@ def discard_piece(
             body.authorized_by,
             current_user["user_id"],
             get_user_name_by_id(db, current_user["user_id"]),
+            reason=body.reason,
+            model=body.modelo or "",
+            salvaged=[row.model_dump() for row in body.repuestos],
         )
         db.commit()
         db.refresh(unit)
@@ -2005,13 +2058,29 @@ def update_piece(
         previous_damage = unit.damage_note
         previous_repair = unit.repair_note
         apply_piece_profile(unit, body.name, body.is_broken, body.damage_note, body.repair_note, body.description)
+        if body.modelo is not None:
+            unit.modelo = (body.modelo or "").strip() or None
+        if body.is_broken:
+            needs = repuestos.replace_needs(db, unit, [row.model_dump() for row in body.needs])
+        else:
+            repuestos.clear_needs(db, unit)
+            needs = []
         sync_breakage(db, unit, was_broken, previous_damage, previous_repair, body.fix_note)
+        hints = []
+        if unit.is_broken:
+            hints = repuestos.hints_for_needs(repuestos._load_disponibles(db), unit.modelo or "", needs)
+        need_payload = [{"name": row.name, "part_number": row.part_number or ""} for row in needs]
+        saved_model = unit.modelo or ""
         db.commit()
         db.refresh(unit)
     except ItemServiceError as e:
         db.rollback()
         raise HTTPException(status_code=e.status_code, detail=e.message)
-    return _piece_response(unit)
+    payload = _piece_response(unit)
+    payload["modelo"] = saved_model
+    payload["needs"] = need_payload
+    payload["spare_hints"] = hints
+    return payload
 
 
 class IdentifyUnitsBody(BaseModel):

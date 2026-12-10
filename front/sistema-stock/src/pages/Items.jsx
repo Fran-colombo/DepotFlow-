@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { getAllItems, getItemImageUrl, getItems, deleteItemImage, getUnitByCode } from "../api/items";
 import { getCategories } from "../api/categories";
 import { getSheds } from "../api/sheds";
@@ -425,6 +426,9 @@ const Items = () => {
           </button>
         </div>
         <div className="d-flex flex-wrap gap-2">
+          <Link to="/piezas?tab=repuestos" className="btn btn-outline-secondary btn-sm">
+            Repuestos
+          </Link>
           <button
             onClick={() => setShowBulkImportModal(true)}
             className="btn btn-outline-primary btn-sm"

@@ -890,7 +890,18 @@ def _discarded_code(db: Session, code: str) -> str:
     return candidate
 
 
-def discard_unit(db: Session, item: models.Item, unit: models.ItemUnit, person: str, authorized_by: str, user_id: int, user_name: str):
+def discard_unit(
+    db: Session,
+    item: models.Item,
+    unit: models.ItemUnit,
+    person: str,
+    authorized_by: str,
+    user_id: int,
+    user_name: str,
+    reason: str = "",
+    model: str = "",
+    salvaged=None,
+):
     if unit.item_id != item.id:
         raise ItemServiceError("La pieza no pertenece a esta subcategoría")
     if unit.status == STATUS_TIRADA:
@@ -899,8 +910,15 @@ def discard_unit(db: Session, item: models.Item, unit: models.ItemUnit, person: 
         raise ItemServiceError("Solo se puede tirar si está rota o fuera de servicio")
     who = (person or "").strip()
     authorized = (authorized_by or "").strip()
+    why = (reason or "").strip()
     if not who or not authorized:
         raise ItemServiceError("Indicá quién la tira y quién autoriza")
+    if not why:
+        raise ItemServiceError("Contá por qué se tira")
+    machine_model = (model or "").strip()
+    if machine_model:
+        unit.modelo = machine_model
+    source_code = unit.code
 
     depot, total = _piece_amounts(db, item, unit)
     if (item.actualAmount or 0) < depot or (item.totalAmount or 0) < total:
@@ -971,6 +989,7 @@ def discard_unit(db: Session, item: models.Item, unit: models.ItemUnit, person: 
         amountNotReturned=0,
         date=moment,
         place=f"Autorizado por {authorized}",
+        note=why,
         turnback=True,
         turnbackDate=moment,
         hideFromHistorial=False,
@@ -978,6 +997,9 @@ def discard_unit(db: Session, item: models.Item, unit: models.ItemUnit, person: 
     db.add(thrown)
     db.flush()
     link_history_units(db, thrown.id, [unit], {unit.id: total or 1})
+    from repuestos import save_salvaged
+
+    save_salvaged(db, unit, why, unit.modelo or machine_model, salvaged or [], source_code)
     return unit
 
 

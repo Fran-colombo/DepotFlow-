@@ -1021,7 +1021,16 @@ def _discard_from_repair(db, item, dto, user_id, user_name):
     who = (dto.personWhoReturned or "").strip() or user_name
     _mark_still_broken(db, units, dto)
     for unit in units:
-        discard_unit(db, item, unit, who, (dto.authorized_by or "").strip(), user_id, user_name)
+        discard_unit(
+            db,
+            item,
+            unit,
+            who,
+            (dto.authorized_by or "").strip(),
+            user_id,
+            user_name,
+            reason=(dto.damage_note or "").strip(),
+        )
     db.commit()
     return {"discarded": True, "codes": [unit.code for unit in units]}
 
