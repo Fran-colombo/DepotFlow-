@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Dashboard from "./Dashboard";
-import { exportPieces, getItemById, getItemImageUrl, getPiecePlaces, getUnitImageUrl, listRepuestos, markRepuestoUsed, retirarItem, searchPieces, setUnitLabeled, sharePiecesCatalog } from "../api/items";
+import { createRepuesto, exportPieces, getItemById, getItemImageUrl, getPiecePlaces, getUnitImageUrl, listRepuestos, markRepuestoUsed, retirarItem, searchPieces, setUnitLabeled, sharePiecesCatalog, updateRepuesto } from "../api/items";
 import { getCategories } from "../api/categories";
 import { getObras } from "../api/obras";
 import { getSheds } from "../api/sheds";
@@ -27,6 +27,109 @@ const TABS = [
   ["repuestos", "Repuestos"],
 ];
 
+const blankSpare = () => ({
+  name: "",
+  part_number: "",
+  quantity: "1",
+  modelos: "",
+  observation: "",
+  place: "",
+  source_code: "",
+  source_model: "",
+});
+
+const RepuestoCard = ({ row, usingId, onUsed, onSaved }) => {
+  const [place, setPlace] = useState(row.place || "");
+  const [observation, setObservation] = useState(row.observation || "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setPlace(row.place || "");
+    setObservation(row.observation || "");
+  }, [row.id, row.place, row.observation]);
+
+  const dirty = place.trim() !== (row.place || "") || observation.trim() !== (row.observation || "");
+
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      const saved = await updateRepuesto(row.id, {
+        place: place.trim(),
+        observation: observation.trim(),
+      });
+      onSaved(saved);
+    } catch (err) {
+      setError(err.message || "No se pudo guardar");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="col-12 col-md-6 col-xl-4">
+      <div className="border rounded p-3 h-100">
+        <div className="d-flex justify-content-between gap-2">
+          <div className="fw-semibold">{row.name}</div>
+          <span className={`badge ${row.status === "disponible" ? "text-bg-success" : "text-bg-secondary"}`}>
+            {row.status === "disponible" ? "Disponible" : "Usado"}
+          </span>
+        </div>
+        {row.part_number && <div className="small">Código {row.part_number}</div>}
+        {row.quantity > 1 && <div className="small">Cantidad {row.quantity}</div>}
+        <div className="small mt-1">
+          Salió de {row.source_code || "una máquina"}
+          {row.source_model ? ` (${row.source_model})` : ""}
+        </div>
+        {row.reason && <div className="small">Se tiró porque {row.reason}</div>}
+        <div className="small">
+          Entra en: {Array.isArray(row.modelos) && row.modelos.length ? row.modelos.join(", ") : "no se anotó ningún modelo"}
+        </div>
+        <label className="form-label small mb-1 mt-2" htmlFor={`spare-place-${row.id}`}>Dónde está</label>
+        <input
+          id={`spare-place-${row.id}`}
+          className="form-control form-control-sm"
+          value={place}
+          placeholder="Por ejemplo, cajón del galpón"
+          onChange={(e) => setPlace(e.target.value)}
+        />
+        <label className="form-label small mb-1 mt-2" htmlFor={`spare-note-${row.id}`}>Observación</label>
+        <textarea
+          id={`spare-note-${row.id}`}
+          className="form-control form-control-sm"
+          rows="2"
+          value={observation}
+          placeholder="Por ejemplo, en mal estado"
+          onChange={(e) => setObservation(e.target.value)}
+        />
+        {error && <div className="text-danger small mt-1">{error}</div>}
+        <div className="d-flex flex-wrap gap-2 mt-2">
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-primary"
+            disabled={!dirty || saving}
+            onClick={save}
+          >
+            {saving ? "Guardando…" : "Guardar"}
+          </button>
+          {row.status === "disponible" && (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-dark"
+              disabled={usingId === row.id}
+              onClick={() => onUsed(row)}
+            >
+              {usingId === row.id ? "Marcando…" : "Marcar usado"}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const RepuestosPanel = () => {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("disponible");
@@ -36,6 +139,9 @@ const RepuestosPanel = () => {
   const [notice, setNotice] = useState("");
   const [usingId, setUsingId] = useState(null);
   const [revision, setRevision] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState(blankSpare);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -77,8 +183,148 @@ const RepuestosPanel = () => {
     }
   };
 
+  const setField = (key, value) => setDraft((current) => ({ ...current, [key]: value }));
+
+  const saveNew = async (event) => {
+    event.preventDefault();
+    if (saving) return;
+    if (!draft.name.trim()) {
+      setError("El repuesto necesita un nombre");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      await createRepuesto({
+        name: draft.name.trim(),
+        part_number: draft.part_number.trim(),
+        quantity: parseInt(draft.quantity, 10) > 0 ? parseInt(draft.quantity, 10) : 1,
+        modelos: draft.modelos.split(",").map((entry) => entry.trim()).filter(Boolean),
+        observation: draft.observation.trim(),
+        place: draft.place.trim(),
+        source_code: draft.source_code.trim(),
+        source_model: draft.source_model.trim(),
+      });
+      setDraft(blankSpare());
+      setAdding(false);
+      setNotice("Se agregó el repuesto.");
+      setRevision((value) => value + 1);
+    } catch (err) {
+      setError(err.message || "No se pudo agregar el repuesto");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remember = (saved) => {
+    setRows((current) => current.map((row) => (row.id === saved.id ? saved : row)));
+    setNotice("Se guardó.");
+  };
+
   return (
     <>
+      <div className="d-flex justify-content-between align-items-center gap-2 mb-3">
+        <p className="small text-secondary mb-0">Lo que se rescató, también si la máquina ya se tiró.</p>
+        <button
+          type="button"
+          className="btn btn-sm btn-primary"
+          onClick={() => {
+            setError("");
+            setAdding((open) => !open);
+          }}
+        >
+          {adding ? "Cerrar" : "Agregar repuesto"}
+        </button>
+      </div>
+      {adding && (
+        <form className="border rounded p-3 mb-3" onSubmit={saveNew}>
+          <div className="row g-2">
+            <div className="col-12 col-md-6">
+              <label className="form-label" htmlFor="new-spare-name">Qué es</label>
+              <input
+                id="new-spare-name"
+                className="form-control"
+                value={draft.name}
+                placeholder="Inducido, switch, juego de carbones"
+                onChange={(e) => setField("name", e.target.value)}
+              />
+            </div>
+            <div className="col-8 col-md-4">
+              <label className="form-label" htmlFor="new-spare-code">Código de pieza</label>
+              <input
+                id="new-spare-code"
+                className="form-control"
+                value={draft.part_number}
+                onChange={(e) => setField("part_number", e.target.value)}
+              />
+            </div>
+            <div className="col-4 col-md-2">
+              <label className="form-label" htmlFor="new-spare-qty">Cantidad</label>
+              <input
+                id="new-spare-qty"
+                className="form-control"
+                inputMode="numeric"
+                value={draft.quantity}
+                onChange={(e) => setField("quantity", e.target.value)}
+              />
+            </div>
+            <div className="col-12">
+              <label className="form-label" htmlFor="new-spare-models">En qué modelos entra</label>
+              <input
+                id="new-spare-models"
+                className="form-control"
+                placeholder="Separados por coma. Por ejemplo Skil 6460, Skil 6070"
+                value={draft.modelos}
+                onChange={(e) => setField("modelos", e.target.value)}
+              />
+            </div>
+            <div className="col-12 col-md-6">
+              <label className="form-label" htmlFor="new-spare-from">Salió de</label>
+              <input
+                id="new-spare-from"
+                className="form-control"
+                placeholder="Taladro percutor o el código tirado"
+                value={draft.source_code}
+                onChange={(e) => setField("source_code", e.target.value)}
+              />
+            </div>
+            <div className="col-12 col-md-6">
+              <label className="form-label" htmlFor="new-spare-model">Modelo de esa máquina</label>
+              <input
+                id="new-spare-model"
+                className="form-control"
+                placeholder="Skil 6460"
+                value={draft.source_model}
+                onChange={(e) => setField("source_model", e.target.value)}
+              />
+            </div>
+            <div className="col-12 col-md-6">
+              <label className="form-label" htmlFor="new-spare-place">Dónde está</label>
+              <input
+                id="new-spare-place"
+                className="form-control"
+                placeholder="Cajón, estante, galpón"
+                value={draft.place}
+                onChange={(e) => setField("place", e.target.value)}
+              />
+            </div>
+            <div className="col-12 col-md-6">
+              <label className="form-label" htmlFor="new-spare-note">Observación</label>
+              <input
+                id="new-spare-note"
+                className="form-control"
+                placeholder="En mal estado"
+                value={draft.observation}
+                onChange={(e) => setField("observation", e.target.value)}
+              />
+            </div>
+          </div>
+          <button type="submit" className="btn btn-primary mt-3" disabled={saving}>
+            {saving ? "Guardando…" : "Guardar repuesto"}
+          </button>
+        </form>
+      )}
       <div className="mb-3">
         <label className="form-label" htmlFor="spare-filter">Buscar</label>
         <input
@@ -112,36 +358,13 @@ const RepuestosPanel = () => {
       {!loading && rows.length === 0 && <p className="text-secondary">No hay repuestos con ese filtro.</p>}
       <div className="row g-3">
         {rows.map((row) => (
-          <div className="col-12 col-md-6 col-xl-4" key={row.id}>
-            <div className="border rounded p-3 h-100">
-              <div className="d-flex justify-content-between gap-2">
-                <div className="fw-semibold">{row.name}</div>
-                <span className={`badge ${row.status === "disponible" ? "text-bg-success" : "text-bg-secondary"}`}>
-                  {row.status === "disponible" ? "Disponible" : "Usado"}
-                </span>
-              </div>
-              {row.part_number && <div className="small">Código {row.part_number}</div>}
-              {row.quantity > 1 && <div className="small">Cantidad {row.quantity}</div>}
-              <div className="small mt-1">
-                Salió de {row.source_code || "una máquina"}
-                {row.source_model ? ` (${row.source_model})` : ""}
-              </div>
-              {row.reason && <div className="small">Se tiró porque {row.reason}</div>}
-              <div className="small">
-                Entra en: {Array.isArray(row.modelos) && row.modelos.length ? row.modelos.join(", ") : "no se anotó ningún modelo"}
-              </div>
-              {row.status === "disponible" && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline-dark mt-2"
-                  disabled={usingId === row.id}
-                  onClick={() => markUsed(row)}
-                >
-                  {usingId === row.id ? "Marcando…" : "Marcar usado"}
-                </button>
-              )}
-            </div>
-          </div>
+          <RepuestoCard
+            key={row.id}
+            row={row}
+            usingId={usingId}
+            onUsed={markUsed}
+            onSaved={remember}
+          />
         ))}
       </div>
     </>

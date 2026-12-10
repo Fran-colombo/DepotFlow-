@@ -221,6 +221,8 @@ class Repuesto(Base):
     source_code = Column(String, nullable=True)
     source_model = Column(String, nullable=True)
     reason = Column(String, nullable=True)
+    observation = Column(String, nullable=True)
+    place = Column(String, nullable=True)
     status = Column(String, nullable=False, default="disponible", index=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     modelos = relationship("RepuestoModelo", cascade="all, delete-orphan")

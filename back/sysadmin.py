@@ -71,6 +71,8 @@ COLUMN_LABELS = {
     "source_code": "Salió de",
     "source_model": "Modelo de origen",
     "reason": "Por qué se tiró",
+    "observation": "Observación",
+    "place": "Lugar",
     "item_id": "Subcategoría",
     "itemId": "Subcategoría",
     "user_id": "Usuario",

@@ -552,7 +552,7 @@ export const MANUAL_SECTIONS = [
           { type: "list", items: [
             "**Máquinas y herramientas**: las piezas con código cuya categoría no es un insumo.",
             "**Productos**: las piezas con código de categorías que no vuelven, como guantes u overoles.",
-            "**Repuestos**: lo que se rescató al tirar una máquina. Muestra si está disponible o usado, de qué máquina salió, por qué se tiró y en qué modelos entra. **Marcar usado** se hace a mano: no se descuenta solo.",
+            "**Repuestos**: lo que se rescató al tirar una máquina, o lo que se carga después con **Agregar repuesto** si la máquina ya se tiró. Cada uno puede tener observación y un lugar. El lugar y la observación se cambian en la tarjeta y se confirman con **Guardar**. **Marcar usado** no se descuenta solo.",
             "En Productos hay un acceso **Repuestos** que abre esa misma solapa.",
             "**Buscar**: código, nombre de la pieza, nombre del producto, descripción u otros nombres. Si la palabra no es idéntica pero es parecida o un sinónimo (codo y curva, caño y tubo), también aparece.",
             "**Situación**: todas, en depósito, fuera del depósito, en obra, fuera de servicio, usadas, con stock o sin stock.",
@@ -668,7 +668,7 @@ export const MANUAL_SECTIONS = [
           { type: "p", text: "En una **herramienta**, **Tirar** (en **Movimientos**) aparece si la pieza está **rota** o **fuera de servicio**." },
           { type: "steps", items: [
             "Herramienta: en la pieza abrí **Movimientos** y elegí **Tirar**. Escribí **por qué se tira** (obligatorio) y el **modelo** de esa máquina.",
-            "Si se rescata algo, agregá cada repuesto: qué es, el código de pieza si se conoce, la cantidad y en qué modelos entra (por ejemplo Skil 6070, Skil 6460). Se puede dejar en cero. Sin esa lista no se ofrece por nombre. Si tiene código de pieza, sí se ofrece cuando otra máquina pide ese mismo código.",
+            "Si se rescata algo, agregá cada repuesto: qué es, el código de pieza si se conoce, la cantidad, en qué modelos entra, dónde queda y una observación (por ejemplo, en mal estado). Se puede dejar en cero. Si la máquina ya se tiró, el repuesto se carga después en **Piezas → Repuestos → Agregar repuesto**.",
             "Elegí **Quién la tira** y **Autorizado por**. Los dos son obligatorios.",
             "Insumo: en **Retirar** o **Movimientos → Tirar** elegí **Se tira**, escribí por qué y confirmá.",
           ] },

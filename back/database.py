@@ -686,6 +686,8 @@ def ensure_inventory_schema():
                 source_code VARCHAR,
                 source_model VARCHAR,
                 reason VARCHAR,
+                observation VARCHAR,
+                place VARCHAR,
                 status VARCHAR NOT NULL DEFAULT 'disponible',
                 created_at DATETIME,
                 FOREIGN KEY(source_unit_id) REFERENCES item_units (id)
@@ -721,6 +723,13 @@ def ensure_inventory_schema():
         conn.execute(text(
             "CREATE INDEX IF NOT EXISTS ix_pieza_necesidades_unit_id ON pieza_necesidades (unit_id)"
         ))
+
+    if _column_exists("repuestos", "id") and not _column_exists("repuestos", "observation"):
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE repuestos ADD COLUMN observation VARCHAR"))
+    if _column_exists("repuestos", "id") and not _column_exists("repuestos", "place"):
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE repuestos ADD COLUMN place VARCHAR"))
 
 
 def ensure_phone_unique_index():

@@ -672,6 +672,8 @@ const PieceCard = ({
                       {Array.isArray(spare.modelos) && spare.modelos.length > 0 && (
                         <div>Entra en: {spare.modelos.join(", ")}</div>
                       )}
+                      {spare.place && <div>Está en: {spare.place}</div>}
+                      {spare.observation && <div>{spare.observation}</div>}
                       <button
                         type="button"
                         className="btn btn-sm btn-outline-dark mt-1"
@@ -1588,7 +1590,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
     printLabels(item.name, codes, item.category || "");
   };
 
-  const emptySalvage = () => ({ name: "", part_number: "", quantity: "1", modelos: "" });
+  const emptySalvage = () => ({ name: "", part_number: "", quantity: "1", modelos: "", observation: "", place: "" });
 
   const openDiscard = (unit) => {
     setDiscardPiece(unit);
@@ -1615,8 +1617,10 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
     for (const row of discardParts) {
       const name = row.name.trim();
       const part = row.part_number.trim();
+      const observation = (row.observation || "").trim();
+      const place = (row.place || "").trim();
       const modelos = row.modelos.split(",").map((entry) => entry.trim()).filter(Boolean);
-      if (!name && !part && modelos.length === 0) continue;
+      if (!name && !part && modelos.length === 0 && !observation && !place) continue;
       if (!name) {
         setDiscardError("Cada repuesto rescatado necesita un nombre");
         return;
@@ -1627,6 +1631,8 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
         part_number: part,
         quantity: quantity > 0 ? quantity : 1,
         modelos,
+        observation,
+        place,
       });
     }
     setBusy(true);
@@ -2289,6 +2295,28 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                         disabled={busy}
                         onChange={(e) => setDiscardParts((prev) => prev.map((entry, entryIndex) => (
                           entryIndex === index ? { ...entry, modelos: e.target.value } : entry
+                        )))}
+                      />
+                    </div>
+                    <div className="col-12 col-md-6">
+                      <input
+                        className="form-control form-control-sm"
+                        placeholder="Dónde queda"
+                        value={row.place || ""}
+                        disabled={busy}
+                        onChange={(e) => setDiscardParts((prev) => prev.map((entry, entryIndex) => (
+                          entryIndex === index ? { ...entry, place: e.target.value } : entry
+                        )))}
+                      />
+                    </div>
+                    <div className="col-12 col-md-6">
+                      <input
+                        className="form-control form-control-sm"
+                        placeholder="Observación, por ejemplo en mal estado"
+                        value={row.observation || ""}
+                        disabled={busy}
+                        onChange={(e) => setDiscardParts((prev) => prev.map((entry, entryIndex) => (
+                          entryIndex === index ? { ...entry, observation: e.target.value } : entry
                         )))}
                       />
                     </div>

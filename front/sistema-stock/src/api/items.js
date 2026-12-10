@@ -631,6 +631,22 @@ export function markRepuestoUsed(repuestoId) {
   return apiFetch(`/repuestos/${repuestoId}/usar`, { method: "POST" });
 }
 
+export function createRepuesto(data) {
+  return apiFetch("/repuestos", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+
+export function updateRepuesto(repuestoId, data) {
+  return apiFetch(`/repuestos/${repuestoId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+
 export async function searchPieces(q = "", options = {}, page = 1, pageSize = 20) {
   const params = pieceParams(q, options);
   params.set("page", String(page));

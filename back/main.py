@@ -1856,6 +1856,8 @@ class SalvageBody(BaseModel):
     part_number: Optional[str] = None
     quantity: Optional[int] = 1
     modelos: list[str] = []
+    observation: Optional[str] = None
+    place: Optional[str] = None
 
 
 class DiscardBody(BaseModel):

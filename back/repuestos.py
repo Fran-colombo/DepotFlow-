@@ -1,7 +1,8 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
 
 import models
@@ -66,6 +67,8 @@ def save_salvaged(db: Session, unit: models.ItemUnit, reason: str, model: str, r
             source_code=source_code,
             source_model=(model or "").strip() or None,
             reason=(reason or "").strip() or None,
+            observation=_field(raw, "observation") or None,
+            place=_field(raw, "place") or None,
             status="disponible",
             created_at=datetime.utcnow(),
         )
@@ -84,8 +87,10 @@ def spare_public(spare: models.Repuesto) -> dict:
         "source_code": spare.source_code or "",
         "source_model": spare.source_model or "",
         "reason": spare.reason or "",
+        "observation": spare.observation or "",
+        "place": spare.place or "",
         "status": spare.status,
-        "modelos": [row.model_name for row in (spare.modelos or [])],
+        "modelos": list(dict.fromkeys(row.model_name for row in (spare.modelos or []))),
         "created_at": spare.created_at.isoformat() if spare.created_at else None,
     }
 
@@ -267,12 +272,127 @@ def list_repuestos(
                 normalize_lookup(spare.source_model),
                 normalize_lookup(spare.source_code),
                 normalize_lookup(spare.reason),
+                normalize_lookup(spare.observation),
+                normalize_lookup(spare.place),
                 " ".join(normalize_lookup(row.model_name) for row in (spare.modelos or [])),
             ])
             if text not in blob and (not code or code not in part_code_key(spare.part_number)):
                 continue
         data.append(spare_public(spare))
     return {"data": data}
+
+
+def _replace_modelos(db: Session, spare: models.Repuesto, modelos):
+    db.query(models.RepuestoModelo).filter(models.RepuestoModelo.repuesto_id == spare.id).delete()
+    for label, key in _model_rows(modelos):
+        db.add(models.RepuestoModelo(repuesto_id=spare.id, model_name=label, model_key=key))
+
+
+def _load_spare(db: Session, repuesto_id: int) -> models.Repuesto:
+    spare = (
+        db.query(models.Repuesto)
+        .options(joinedload(models.Repuesto.modelos))
+        .filter(models.Repuesto.id == repuesto_id)
+        .first()
+    )
+    if not spare:
+        raise HTTPException(status_code=404, detail="Repuesto no encontrado")
+    return spare
+
+
+class RepuestoCreateBody(BaseModel):
+    name: str = ""
+    part_number: Optional[str] = None
+    quantity: Optional[int] = 1
+    modelos: list[str] = []
+    observation: Optional[str] = None
+    place: Optional[str] = None
+    source_code: Optional[str] = None
+    source_model: Optional[str] = None
+    reason: Optional[str] = None
+
+
+class RepuestoUpdateBody(BaseModel):
+    name: Optional[str] = None
+    part_number: Optional[str] = None
+    quantity: Optional[int] = None
+    modelos: Optional[list[str]] = None
+    observation: Optional[str] = None
+    place: Optional[str] = None
+    source_code: Optional[str] = None
+    source_model: Optional[str] = None
+    reason: Optional[str] = None
+
+
+@router.post("/repuestos")
+def create_repuesto(
+    body: RepuestoCreateBody,
+    db: db_dependency,
+    current_user: Annotated[dict, Depends(get_current_user)],
+):
+    name = (body.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="El repuesto necesita un nombre")
+    quantity = int(body.quantity or 1)
+    if quantity < 1:
+        quantity = 1
+    spare = models.Repuesto(
+        name=name,
+        part_number=(body.part_number or "").strip() or None,
+        quantity=quantity,
+        source_code=(body.source_code or "").strip() or None,
+        source_model=(body.source_model or "").strip() or None,
+        reason=(body.reason or "").strip() or None,
+        observation=(body.observation or "").strip() or None,
+        place=(body.place or "").strip() or None,
+        status="disponible",
+        created_at=datetime.utcnow(),
+    )
+    db.add(spare)
+    db.flush()
+    _replace_modelos(db, spare, body.modelos)
+    db.commit()
+    spare = _load_spare(db, spare.id)
+    return spare_public(spare)
+
+
+@router.put("/repuestos/{repuesto_id}")
+def update_repuesto(
+    repuesto_id: int,
+    body: RepuestoUpdateBody,
+    db: db_dependency,
+    current_user: Annotated[dict, Depends(get_current_user)],
+):
+    spare = _load_spare(db, repuesto_id)
+    data = body.model_dump(exclude_unset=True)
+    if "name" in data:
+        name = (data["name"] or "").strip()
+        if not name:
+            raise HTTPException(status_code=400, detail="El repuesto necesita un nombre")
+        spare.name = name
+    if "part_number" in data:
+        spare.part_number = (data["part_number"] or "").strip() or None
+    if "quantity" in data:
+        try:
+            quantity = int(data["quantity"] or 1)
+        except (TypeError, ValueError):
+            quantity = 1
+        spare.quantity = quantity if quantity >= 1 else 1
+    if "source_code" in data:
+        spare.source_code = (data["source_code"] or "").strip() or None
+    if "source_model" in data:
+        spare.source_model = (data["source_model"] or "").strip() or None
+    if "reason" in data:
+        spare.reason = (data["reason"] or "").strip() or None
+    if "observation" in data:
+        spare.observation = (data["observation"] or "").strip() or None
+    if "place" in data:
+        spare.place = (data["place"] or "").strip() or None
+    if "modelos" in data:
+        _replace_modelos(db, spare, data["modelos"])
+    db.commit()
+    spare = _load_spare(db, repuesto_id)
+    return spare_public(spare)
 
 
 @router.get("/repuestos/compatibles")
@@ -299,14 +419,7 @@ def mark_repuesto_used(
     db: db_dependency,
     current_user: Annotated[dict, Depends(get_current_user)],
 ):
-    spare = (
-        db.query(models.Repuesto)
-        .options(joinedload(models.Repuesto.modelos))
-        .filter(models.Repuesto.id == repuesto_id)
-        .first()
-    )
-    if not spare:
-        raise HTTPException(status_code=404, detail="Repuesto no encontrado")
+    spare = _load_spare(db, repuesto_id)
     spare.status = "usado"
     db.commit()
     db.refresh(spare)
