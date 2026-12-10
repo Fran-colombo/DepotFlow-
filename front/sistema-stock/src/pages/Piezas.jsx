@@ -231,99 +231,121 @@ const RepuestosPanel = () => {
           className="btn btn-sm btn-primary"
           onClick={() => {
             setError("");
-            setAdding((open) => !open);
+            setDraft(blankSpare());
+            setAdding(true);
           }}
         >
-          {adding ? "Cerrar" : "Agregar repuesto"}
+          Agregar repuesto
         </button>
       </div>
       {adding && (
-        <form className="border rounded p-3 mb-3" onSubmit={saveNew}>
-          <div className="row g-2">
-            <div className="col-12 col-md-6">
-              <label className="form-label" htmlFor="new-spare-name">Qué es</label>
-              <input
-                id="new-spare-name"
-                className="form-control"
-                value={draft.name}
-                placeholder="Inducido, switch, juego de carbones"
-                onChange={(e) => setField("name", e.target.value)}
-              />
-            </div>
-            <div className="col-8 col-md-4">
-              <label className="form-label" htmlFor="new-spare-code">Código de pieza</label>
-              <input
-                id="new-spare-code"
-                className="form-control"
-                value={draft.part_number}
-                onChange={(e) => setField("part_number", e.target.value)}
-              />
-            </div>
-            <div className="col-4 col-md-2">
-              <label className="form-label" htmlFor="new-spare-qty">Cantidad</label>
-              <input
-                id="new-spare-qty"
-                className="form-control"
-                inputMode="numeric"
-                value={draft.quantity}
-                onChange={(e) => setField("quantity", e.target.value)}
-              />
-            </div>
-            <div className="col-12">
-              <label className="form-label" htmlFor="new-spare-models">En qué modelos entra</label>
-              <input
-                id="new-spare-models"
-                className="form-control"
-                placeholder="Separados por coma. Por ejemplo Skil 6460, Skil 6070"
-                value={draft.modelos}
-                onChange={(e) => setField("modelos", e.target.value)}
-              />
-            </div>
-            <div className="col-12 col-md-6">
-              <label className="form-label" htmlFor="new-spare-from">Salió de</label>
-              <input
-                id="new-spare-from"
-                className="form-control"
-                placeholder="Taladro percutor o el código tirado"
-                value={draft.source_code}
-                onChange={(e) => setField("source_code", e.target.value)}
-              />
-            </div>
-            <div className="col-12 col-md-6">
-              <label className="form-label" htmlFor="new-spare-model">Modelo de esa máquina</label>
-              <input
-                id="new-spare-model"
-                className="form-control"
-                placeholder="Skil 6460"
-                value={draft.source_model}
-                onChange={(e) => setField("source_model", e.target.value)}
-              />
-            </div>
-            <div className="col-12 col-md-6">
-              <label className="form-label" htmlFor="new-spare-place">Dónde está</label>
-              <input
-                id="new-spare-place"
-                className="form-control"
-                placeholder="Cajón, estante, galpón"
-                value={draft.place}
-                onChange={(e) => setField("place", e.target.value)}
-              />
-            </div>
-            <div className="col-12 col-md-6">
-              <label className="form-label" htmlFor="new-spare-note">Observación</label>
-              <input
-                id="new-spare-note"
-                className="form-control"
-                placeholder="En mal estado"
-                value={draft.observation}
-                onChange={(e) => setField("observation", e.target.value)}
-              />
-            </div>
+        <div
+          className="modal show d-block fade"
+          tabIndex="-1"
+          style={{ backgroundColor: "rgba(0,0,0,0.5)", zIndex: 1070 }}
+          onClick={() => !saving && setAdding(false)}
+        >
+          <div className="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable" onClick={(event) => event.stopPropagation()}>
+            <form className="modal-content" onSubmit={saveNew}>
+              <div className="modal-header">
+                <h5 className="modal-title mb-0">Agregar repuesto</h5>
+                <button type="button" className="btn-close" aria-label="Cerrar" disabled={saving} onClick={() => setAdding(false)} />
+              </div>
+              <div className="modal-body">
+                <div className="row g-2">
+                  <div className="col-12 col-md-6">
+                    <label className="form-label" htmlFor="new-spare-name">Qué es</label>
+                    <input
+                      id="new-spare-name"
+                      className="form-control"
+                      value={draft.name}
+                      placeholder="Inducido, switch, juego de carbones"
+                      onChange={(e) => setField("name", e.target.value)}
+                    />
+                  </div>
+                  <div className="col-8 col-md-4">
+                    <label className="form-label" htmlFor="new-spare-code">Código de pieza</label>
+                    <input
+                      id="new-spare-code"
+                      className="form-control"
+                      value={draft.part_number}
+                      onChange={(e) => setField("part_number", e.target.value)}
+                    />
+                  </div>
+                  <div className="col-4 col-md-2">
+                    <label className="form-label" htmlFor="new-spare-qty">Cantidad</label>
+                    <input
+                      id="new-spare-qty"
+                      className="form-control"
+                      inputMode="numeric"
+                      value={draft.quantity}
+                      onChange={(e) => setField("quantity", e.target.value)}
+                    />
+                  </div>
+                  <div className="col-12">
+                    <label className="form-label" htmlFor="new-spare-models">En qué modelos entra</label>
+                    <input
+                      id="new-spare-models"
+                      className="form-control"
+                      placeholder="Separados por coma. Por ejemplo Skil 6460, Skil 6070"
+                      value={draft.modelos}
+                      onChange={(e) => setField("modelos", e.target.value)}
+                    />
+                  </div>
+                  <div className="col-12 col-md-6">
+                    <label className="form-label" htmlFor="new-spare-from">Salió de</label>
+                    <input
+                      id="new-spare-from"
+                      className="form-control"
+                      placeholder="Taladro percutor o el código tirado"
+                      value={draft.source_code}
+                      onChange={(e) => setField("source_code", e.target.value)}
+                    />
+                  </div>
+                  <div className="col-12 col-md-6">
+                    <label className="form-label" htmlFor="new-spare-model">Modelo de esa máquina</label>
+                    <input
+                      id="new-spare-model"
+                      className="form-control"
+                      placeholder="Skil 6460"
+                      value={draft.source_model}
+                      onChange={(e) => setField("source_model", e.target.value)}
+                    />
+                  </div>
+                  <div className="col-12 col-md-6">
+                    <label className="form-label" htmlFor="new-spare-place">Dónde está</label>
+                    <input
+                      id="new-spare-place"
+                      className="form-control"
+                      placeholder="Cajón, estante, galpón"
+                      value={draft.place}
+                      onChange={(e) => setField("place", e.target.value)}
+                    />
+                  </div>
+                  <div className="col-12 col-md-6">
+                    <label className="form-label" htmlFor="new-spare-note">Observación</label>
+                    <input
+                      id="new-spare-note"
+                      className="form-control"
+                      placeholder="En mal estado"
+                      value={draft.observation}
+                      onChange={(e) => setField("observation", e.target.value)}
+                    />
+                  </div>
+                </div>
+                {error && <div className="alert alert-danger py-2 mt-3 mb-0">{error}</div>}
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-outline-secondary" disabled={saving} onClick={() => setAdding(false)}>
+                  Cancelar
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={saving}>
+                  {saving ? "Guardando…" : "Guardar repuesto"}
+                </button>
+              </div>
+            </form>
           </div>
-          <button type="submit" className="btn btn-primary mt-3" disabled={saving}>
-            {saving ? "Guardando…" : "Guardar repuesto"}
-          </button>
-        </form>
+        </div>
       )}
       <div className="mb-3">
         <label className="form-label" htmlFor="spare-filter">Buscar</label>
@@ -352,7 +374,7 @@ const RepuestosPanel = () => {
           </select>
         </div>
       </div>
-      {error && <div className="alert alert-danger py-2">{error}</div>}
+      {error && !adding && <div className="alert alert-danger py-2">{error}</div>}
       {notice && <div className="alert alert-success py-2">{notice}</div>}
       {loading && <p className="text-secondary">Cargando…</p>}
       {!loading && rows.length === 0 && <p className="text-secondary">No hay repuestos con ese filtro.</p>}
