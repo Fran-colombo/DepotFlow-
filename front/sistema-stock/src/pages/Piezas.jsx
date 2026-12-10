@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import Dashboard from "./Dashboard";
 import { createRepuesto, exportPieces, getItemById, getItemImageUrl, getPiecePlaces, getUnitImageUrl, listRepuestos, markRepuestoUsed, retirarItem, searchPieces, setUnitLabeled, sharePiecesCatalog, updateRepuesto } from "../api/items";
 import { getCategories } from "../api/categories";
@@ -927,7 +927,12 @@ const Piezas = () => {
                   </div>
                 </button>
                 {!quantityOnly && (
-                  <div className="card-footer bg-white border-0 pt-0">
+                  <div className="card-footer bg-white border-0 pt-0 d-flex flex-column align-items-start">
+                    {tab === "maquinas" && piece.is_repairable && (
+                      <Link to={`/piezas/${piece.id}/tecnica`} className="btn btn-sm btn-outline-primary mb-2">
+                        Gestión técnica
+                      </Link>
+                    )}
                     <label className="form-check mb-0">
                       <input
                         type="checkbox"

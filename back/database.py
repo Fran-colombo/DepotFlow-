@@ -731,6 +731,437 @@ def ensure_inventory_schema():
         with engine.begin() as conn:
             conn.execute(text("ALTER TABLE repuestos ADD COLUMN place VARCHAR"))
 
+    with engine.begin() as conn:
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS marcas (
+                id INTEGER NOT NULL PRIMARY KEY,
+                name VARCHAR NOT NULL,
+                name_key VARCHAR NOT NULL
+            )
+        """))
+        conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_marcas_name_key ON marcas (name_key)"))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS modelos_tecnicos (
+                id INTEGER NOT NULL PRIMARY KEY,
+                marca_id INTEGER NOT NULL,
+                name VARCHAR NOT NULL,
+                name_key VARCHAR NOT NULL,
+                numero_comercial VARCHAR,
+                variante VARCHAR,
+                tipo VARCHAR,
+                tension VARCHAR,
+                potencia VARCHAR,
+                anio INTEGER,
+                anio_aproximado BOOLEAN NOT NULL DEFAULT 0,
+                despiece_filename VARCHAR,
+                created_at DATETIME,
+                FOREIGN KEY(marca_id) REFERENCES marcas (id)
+            )
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_modelos_tecnicos_marca_id ON modelos_tecnicos (marca_id)"
+        ))
+        conn.execute(text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_modelo_marca_nombre ON modelos_tecnicos (marca_id, name_key)"
+        ))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS modelo_componentes (
+                id INTEGER NOT NULL PRIMARY KEY,
+                modelo_id INTEGER NOT NULL,
+                name VARCHAR NOT NULL,
+                funcion VARCHAR NOT NULL,
+                codigo_original VARCHAR,
+                medidas VARCHAR,
+                fallas VARCHAR,
+                sort_order INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY(modelo_id) REFERENCES modelos_tecnicos (id)
+            )
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_modelo_componentes_modelo_id ON modelo_componentes (modelo_id)"
+        ))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS eventos_tecnicos (
+                id INTEGER NOT NULL PRIMARY KEY,
+                unit_id INTEGER NOT NULL,
+                falla VARCHAR,
+                sintomas VARCHAR,
+                sospecha VARCHAR,
+                diagnostico VARCHAR,
+                reparacion VARCHAR,
+                repuestos_texto VARCHAR,
+                repuestos_comprados VARCHAR,
+                costo_repuestos INTEGER,
+                mano_obra INTEGER,
+                otros_costos INTEGER,
+                tecnico VARCHAR,
+                fecha_ingreso VARCHAR,
+                fecha_fin VARCHAR,
+                estado_tecnico VARCHAR,
+                user_id INTEGER,
+                user_name VARCHAR,
+                created_at DATETIME,
+                FOREIGN KEY(unit_id) REFERENCES item_units (id)
+            )
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_eventos_tecnicos_unit_id ON eventos_tecnicos (unit_id)"
+        ))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS evento_fotos (
+                id INTEGER NOT NULL PRIMARY KEY,
+                evento_id INTEGER NOT NULL,
+                filename VARCHAR NOT NULL,
+                created_at DATETIME,
+                FOREIGN KEY(evento_id) REFERENCES eventos_tecnicos (id)
+            )
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_evento_fotos_evento_id ON evento_fotos (evento_id)"
+        ))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS evento_repuestos (
+                id INTEGER NOT NULL PRIMARY KEY,
+                evento_id INTEGER NOT NULL,
+                repuesto_id INTEGER,
+                item_id INTEGER,
+                unit_id INTEGER,
+                name VARCHAR NOT NULL,
+                quantity INTEGER NOT NULL DEFAULT 1,
+                costo INTEGER,
+                solicitud_id INTEGER,
+                FOREIGN KEY(evento_id) REFERENCES eventos_tecnicos (id)
+            )
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_evento_repuestos_evento_id ON evento_repuestos (evento_id)"
+        ))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS cotizaciones (
+                id INTEGER NOT NULL PRIMARY KEY,
+                unit_id INTEGER,
+                modelo_tecnico_id INTEGER,
+                repuesto_id INTEGER,
+                tipo VARCHAR NOT NULL,
+                descripcion VARCHAR NOT NULL,
+                marca VARCHAR,
+                modelo VARCHAR,
+                proveedor VARCHAR,
+                url VARCHAR,
+                fecha VARCHAR,
+                precio INTEGER NOT NULL,
+                user_id INTEGER,
+                created_at DATETIME
+            )
+        """))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_cotizaciones_unit_id ON cotizaciones (unit_id)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_cotizaciones_tipo ON cotizaciones (tipo)"))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS reglas_evaluacion (
+                id INTEGER NOT NULL PRIMARY KEY,
+                corte_reparar INTEGER NOT NULL DEFAULT 33,
+                corte_reemplazar INTEGER NOT NULL DEFAULT 50
+            )
+        """))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS solicitudes_compra (
+                id INTEGER NOT NULL PRIMARY KEY,
+                unit_id INTEGER NOT NULL,
+                evento_id INTEGER,
+                name VARCHAR NOT NULL,
+                part_number VARCHAR,
+                quantity INTEGER NOT NULL DEFAULT 1,
+                note VARCHAR,
+                user_id INTEGER,
+                user_name VARCHAR,
+                status VARCHAR NOT NULL DEFAULT 'pendiente',
+                created_at DATETIME,
+                FOREIGN KEY(unit_id) REFERENCES item_units (id)
+            )
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_solicitudes_compra_unit_id ON solicitudes_compra (unit_id)"
+        ))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS evaluacion_decisiones (
+                id INTEGER NOT NULL PRIMARY KEY,
+                unit_id INTEGER NOT NULL,
+                decision VARCHAR NOT NULL,
+                note VARCHAR,
+                user_id INTEGER,
+                user_name VARCHAR,
+                created_at DATETIME,
+                FOREIGN KEY(unit_id) REFERENCES item_units (id)
+            )
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_evaluacion_decisiones_unit_id ON evaluacion_decisiones (unit_id)"
+        ))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS catalogo_auditoria (
+                id INTEGER NOT NULL PRIMARY KEY,
+                entity VARCHAR NOT NULL,
+                entity_id INTEGER,
+                action VARCHAR NOT NULL,
+                summary VARCHAR,
+                user_id INTEGER,
+                user_name VARCHAR,
+                created_at DATETIME
+            )
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_catalogo_auditoria_entity ON catalogo_auditoria (entity)"
+        ))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS consultas_publicas (
+                id INTEGER NOT NULL PRIMARY KEY,
+                modelo_tecnico_id INTEGER NOT NULL,
+                kind VARCHAR NOT NULL,
+                query VARCHAR NOT NULL,
+                payload VARCHAR,
+                error VARCHAR,
+                consulted_at DATETIME
+            )
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_consultas_publicas_modelo ON consultas_publicas (modelo_tecnico_id, kind)"
+        ))
+
+    with engine.begin() as conn:
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS catalogo_marcas (
+                id INTEGER NOT NULL PRIMARY KEY,
+                name VARCHAR NOT NULL,
+                name_key VARCHAR NOT NULL,
+                created_at DATETIME
+            )
+        """))
+        conn.execute(text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_catalogo_marcas_name_key ON catalogo_marcas (name_key)"
+        ))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS catalogo_tipos (
+                id INTEGER NOT NULL PRIMARY KEY,
+                name VARCHAR NOT NULL,
+                name_key VARCHAR NOT NULL,
+                sort_order INTEGER NOT NULL DEFAULT 0
+            )
+        """))
+        conn.execute(text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_catalogo_tipos_name_key ON catalogo_tipos (name_key)"
+        ))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS catalogo_modelos (
+                id INTEGER NOT NULL PRIMARY KEY,
+                marca_id INTEGER NOT NULL,
+                tipo_id INTEGER NOT NULL,
+                name VARCHAR NOT NULL,
+                name_key VARCHAR NOT NULL,
+                created_at DATETIME,
+                FOREIGN KEY(marca_id) REFERENCES catalogo_marcas (id),
+                FOREIGN KEY(tipo_id) REFERENCES catalogo_tipos (id)
+            )
+        """))
+        conn.execute(text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_catalogo_modelo_marca ON catalogo_modelos (marca_id, name_key)"
+        ))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS catalogo_variantes (
+                id INTEGER NOT NULL PRIMARY KEY,
+                modelo_id INTEGER NOT NULL,
+                codigo_fabricante VARCHAR,
+                codigo_key VARCHAR,
+                denominacion VARCHAR,
+                tension VARCHAR,
+                frecuencia VARCHAR,
+                potencia VARCHAR,
+                velocidad VARCHAR,
+                anio_desde INTEGER,
+                anio_hasta INTEGER,
+                anio_aproximado BOOLEAN NOT NULL DEFAULT 0,
+                observaciones VARCHAR,
+                created_at DATETIME,
+                FOREIGN KEY(modelo_id) REFERENCES catalogo_modelos (id)
+            )
+        """))
+        conn.execute(text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_catalogo_variante_codigo ON catalogo_variantes (codigo_key)"
+        ))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS catalogo_fuentes (
+                id INTEGER NOT NULL PRIMARY KEY,
+                titulo VARCHAR NOT NULL,
+                url VARCHAR,
+                clase VARCHAR NOT NULL,
+                nota VARCHAR,
+                consultado_en VARCHAR,
+                created_at DATETIME
+            )
+        """))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS catalogo_componentes (
+                id INTEGER NOT NULL PRIMARY KEY,
+                name VARCHAR NOT NULL,
+                name_key VARCHAR NOT NULL,
+                funcion VARCHAR NOT NULL,
+                descripcion VARCHAR,
+                tipo_pieza VARCHAR NOT NULL,
+                codigo_original VARCHAR,
+                codigo_key VARCHAR,
+                material VARCHAR,
+                especificacion_electrica VARCHAR,
+                fallas VARCHAR,
+                fuente_id INTEGER,
+                created_at DATETIME,
+                FOREIGN KEY(fuente_id) REFERENCES catalogo_fuentes (id)
+            )
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_catalogo_componentes_codigo ON catalogo_componentes (codigo_key)"
+        ))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS catalogo_codigos (
+                id INTEGER NOT NULL PRIMARY KEY,
+                componente_id INTEGER NOT NULL,
+                codigo VARCHAR NOT NULL,
+                codigo_key VARCHAR NOT NULL,
+                kind VARCHAR NOT NULL,
+                FOREIGN KEY(componente_id) REFERENCES catalogo_componentes (id)
+            )
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_catalogo_codigos_key ON catalogo_codigos (codigo_key)"
+        ))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS catalogo_aplicaciones (
+                id INTEGER NOT NULL PRIMARY KEY,
+                componente_id INTEGER NOT NULL,
+                variante_id INTEGER NOT NULL,
+                posicion VARCHAR,
+                cantidad INTEGER NOT NULL DEFAULT 1,
+                FOREIGN KEY(componente_id) REFERENCES catalogo_componentes (id),
+                FOREIGN KEY(variante_id) REFERENCES catalogo_variantes (id)
+            )
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS ix_catalogo_aplicaciones_variante ON catalogo_aplicaciones (variante_id)"
+        ))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS catalogo_atributos (
+                id INTEGER NOT NULL PRIMARY KEY,
+                tipo_pieza VARCHAR NOT NULL,
+                name VARCHAR NOT NULL,
+                name_key VARCHAR NOT NULL,
+                unidad VARCHAR,
+                sort_order INTEGER NOT NULL DEFAULT 0
+            )
+        """))
+        conn.execute(text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_catalogo_atributo_tipo ON catalogo_atributos (tipo_pieza, name_key)"
+        ))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS catalogo_mediciones (
+                id INTEGER NOT NULL PRIMARY KEY,
+                componente_id INTEGER NOT NULL,
+                atributo VARCHAR NOT NULL,
+                valor VARCHAR NOT NULL,
+                unidad VARCHAR,
+                fuente_id INTEGER,
+                FOREIGN KEY(componente_id) REFERENCES catalogo_componentes (id),
+                FOREIGN KEY(fuente_id) REFERENCES catalogo_fuentes (id)
+            )
+        """))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS catalogo_compatibilidades (
+                id INTEGER NOT NULL PRIMARY KEY,
+                origen_id INTEGER NOT NULL,
+                equivalente_id INTEGER NOT NULL,
+                estado VARCHAR NOT NULL,
+                evidencia VARCHAR,
+                fuente_id INTEGER,
+                nota VARCHAR,
+                user_id INTEGER,
+                user_name VARCHAR,
+                verificado_en VARCHAR,
+                created_at DATETIME,
+                FOREIGN KEY(origen_id) REFERENCES catalogo_componentes (id),
+                FOREIGN KEY(equivalente_id) REFERENCES catalogo_componentes (id),
+                FOREIGN KEY(fuente_id) REFERENCES catalogo_fuentes (id)
+            )
+        """))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS catalogo_validaciones (
+                id INTEGER NOT NULL PRIMARY KEY,
+                compatibilidad_id INTEGER NOT NULL,
+                estado VARCHAR NOT NULL,
+                evidencia VARCHAR,
+                nota VARCHAR,
+                user_id INTEGER,
+                user_name VARCHAR,
+                created_at DATETIME,
+                FOREIGN KEY(compatibilidad_id) REFERENCES catalogo_compatibilidades (id)
+            )
+        """))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS catalogo_documentos (
+                id INTEGER NOT NULL PRIMARY KEY,
+                variante_id INTEGER,
+                componente_id INTEGER,
+                kind VARCHAR NOT NULL,
+                titulo VARCHAR NOT NULL,
+                url VARCHAR,
+                fuente_id INTEGER,
+                created_at DATETIME,
+                FOREIGN KEY(variante_id) REFERENCES catalogo_variantes (id),
+                FOREIGN KEY(componente_id) REFERENCES catalogo_componentes (id),
+                FOREIGN KEY(fuente_id) REFERENCES catalogo_fuentes (id)
+            )
+        """))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS catalogo_zonas (
+                id INTEGER NOT NULL PRIMARY KEY,
+                documento_id INTEGER NOT NULL,
+                componente_id INTEGER,
+                posicion VARCHAR,
+                x REAL NOT NULL,
+                y REAL NOT NULL,
+                w REAL NOT NULL,
+                h REAL NOT NULL,
+                FOREIGN KEY(documento_id) REFERENCES catalogo_documentos (id),
+                FOREIGN KEY(componente_id) REFERENCES catalogo_componentes (id)
+            )
+        """))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS catalogo_cotizaciones (
+                id INTEGER NOT NULL PRIMARY KEY,
+                componente_id INTEGER,
+                variante_id INTEGER,
+                precio INTEGER NOT NULL,
+                moneda VARCHAR NOT NULL,
+                proveedor VARCHAR NOT NULL,
+                url VARCHAR,
+                fecha VARCHAR,
+                disponibilidad VARCHAR,
+                variante_texto VARCHAR,
+                fuente_id INTEGER,
+                created_at DATETIME,
+                FOREIGN KEY(componente_id) REFERENCES catalogo_componentes (id),
+                FOREIGN KEY(variante_id) REFERENCES catalogo_variantes (id),
+                FOREIGN KEY(fuente_id) REFERENCES catalogo_fuentes (id)
+            )
+        """))
+
+    for column, ddl in (
+        ("modelo_tecnico_id", "ALTER TABLE item_units ADD COLUMN modelo_tecnico_id INTEGER"),
+        ("numero_serie", "ALTER TABLE item_units ADD COLUMN numero_serie VARCHAR"),
+        ("fecha_adquisicion", "ALTER TABLE item_units ADD COLUMN fecha_adquisicion VARCHAR"),
+        ("observaciones_tecnicas", "ALTER TABLE item_units ADD COLUMN observaciones_tecnicas VARCHAR"),
+        ("estado_tecnico", "ALTER TABLE item_units ADD COLUMN estado_tecnico VARCHAR"),
+    ):
+        if _column_exists("item_units", "id") and not _column_exists("item_units", column):
+            with engine.begin() as conn:
+                conn.execute(text(ddl))
+
 
 def ensure_phone_unique_index():
     if not SQLALCHEMY_DATABASE_URL.startswith("sqlite"):

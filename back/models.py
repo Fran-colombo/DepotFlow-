@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import Boolean, Column, Integer, String, DateTime, Enum, ForeignKey, UniqueConstraint
+from sqlalchemy import Boolean, Column, Float, Integer, String, DateTime, Enum, ForeignKey, UniqueConstraint
 from database import Base
 import enum
 from sqlalchemy.orm import relationship
@@ -209,6 +209,11 @@ class ItemUnit(Base):
     damage_note = Column(String, nullable=True)
     repair_note = Column(String, nullable=True)
     modelo = Column(String, nullable=True)
+    modelo_tecnico_id = Column(Integer, nullable=True, index=True)
+    numero_serie = Column(String, nullable=True)
+    fecha_adquisicion = Column(String, nullable=True)
+    observaciones_tecnicas = Column(String, nullable=True)
+    estado_tecnico = Column(String, nullable=True)
 
 
 class Repuesto(Base):
@@ -245,6 +250,371 @@ class PiezaNecesidad(Base):
     unit_id = Column(Integer, ForeignKey("item_units.id"), nullable=False, index=True)
     name = Column(String, nullable=False)
     part_number = Column(String, nullable=True)
+
+
+class Marca(Base):
+    __tablename__ = "marcas"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False)
+    name_key = Column(String, nullable=False, unique=True, index=True)
+    modelos = relationship("ModeloTecnico", back_populates="marca")
+
+
+class ModeloTecnico(Base):
+    __tablename__ = "modelos_tecnicos"
+    __table_args__ = (UniqueConstraint("marca_id", "name_key", name="uq_modelo_marca_nombre"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    marca_id = Column(Integer, ForeignKey("marcas.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    name_key = Column(String, nullable=False, index=True)
+    numero_comercial = Column(String, nullable=True)
+    variante = Column(String, nullable=True)
+    tipo = Column(String, nullable=True)
+    tension = Column(String, nullable=True)
+    potencia = Column(String, nullable=True)
+    anio = Column(Integer, nullable=True)
+    anio_aproximado = Column(Boolean, default=False, nullable=False)
+    despiece_filename = Column(String, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    marca = relationship("Marca", back_populates="modelos")
+    componentes = relationship("ModeloComponente", back_populates="modelo", cascade="all, delete-orphan")
+
+
+class ModeloComponente(Base):
+    __tablename__ = "modelo_componentes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    modelo_id = Column(Integer, ForeignKey("modelos_tecnicos.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    funcion = Column(String, nullable=False)
+    codigo_original = Column(String, nullable=True)
+    medidas = Column(String, nullable=True)
+    fallas = Column(String, nullable=True)
+    sort_order = Column(Integer, nullable=False, default=0)
+    modelo = relationship("ModeloTecnico", back_populates="componentes")
+
+
+class EventoTecnico(Base):
+    __tablename__ = "eventos_tecnicos"
+
+    id = Column(Integer, primary_key=True, index=True)
+    unit_id = Column(Integer, ForeignKey("item_units.id"), nullable=False, index=True)
+    falla = Column(String, nullable=True)
+    sintomas = Column(String, nullable=True)
+    sospecha = Column(String, nullable=True)
+    diagnostico = Column(String, nullable=True)
+    reparacion = Column(String, nullable=True)
+    repuestos_texto = Column(String, nullable=True)
+    repuestos_comprados = Column(String, nullable=True)
+    costo_repuestos = Column(Integer, nullable=True)
+    mano_obra = Column(Integer, nullable=True)
+    otros_costos = Column(Integer, nullable=True)
+    tecnico = Column(String, nullable=True)
+    fecha_ingreso = Column(String, nullable=True)
+    fecha_fin = Column(String, nullable=True)
+    estado_tecnico = Column(String, nullable=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    user_name = Column(String, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class EventoFoto(Base):
+    __tablename__ = "evento_fotos"
+
+    id = Column(Integer, primary_key=True, index=True)
+    evento_id = Column(Integer, ForeignKey("eventos_tecnicos.id"), nullable=False, index=True)
+    filename = Column(String, nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class EventoRepuesto(Base):
+    __tablename__ = "evento_repuestos"
+
+    id = Column(Integer, primary_key=True, index=True)
+    evento_id = Column(Integer, ForeignKey("eventos_tecnicos.id"), nullable=False, index=True)
+    repuesto_id = Column(Integer, ForeignKey("repuestos.id"), nullable=True, index=True)
+    item_id = Column(Integer, ForeignKey("items.id"), nullable=True)
+    unit_id = Column(Integer, ForeignKey("item_units.id"), nullable=True)
+    name = Column(String, nullable=False)
+    quantity = Column(Integer, nullable=False, default=1)
+    costo = Column(Integer, nullable=True)
+    solicitud_id = Column(Integer, nullable=True)
+
+
+class Cotizacion(Base):
+    __tablename__ = "cotizaciones"
+
+    id = Column(Integer, primary_key=True, index=True)
+    unit_id = Column(Integer, ForeignKey("item_units.id"), nullable=True, index=True)
+    modelo_tecnico_id = Column(Integer, ForeignKey("modelos_tecnicos.id"), nullable=True, index=True)
+    repuesto_id = Column(Integer, ForeignKey("repuestos.id"), nullable=True, index=True)
+    tipo = Column(String, nullable=False, index=True)
+    descripcion = Column(String, nullable=False)
+    marca = Column(String, nullable=True)
+    modelo = Column(String, nullable=True)
+    proveedor = Column(String, nullable=True)
+    url = Column(String, nullable=True)
+    fecha = Column(String, nullable=True)
+    precio = Column(Integer, nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class ReglaEvaluacion(Base):
+    __tablename__ = "reglas_evaluacion"
+
+    id = Column(Integer, primary_key=True, index=True)
+    corte_reparar = Column(Integer, nullable=False, default=33)
+    corte_reemplazar = Column(Integer, nullable=False, default=50)
+
+
+class SolicitudCompra(Base):
+    __tablename__ = "solicitudes_compra"
+
+    id = Column(Integer, primary_key=True, index=True)
+    unit_id = Column(Integer, ForeignKey("item_units.id"), nullable=False, index=True)
+    evento_id = Column(Integer, ForeignKey("eventos_tecnicos.id"), nullable=True, index=True)
+    name = Column(String, nullable=False)
+    part_number = Column(String, nullable=True)
+    quantity = Column(Integer, nullable=False, default=1)
+    note = Column(String, nullable=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    user_name = Column(String, nullable=True)
+    status = Column(String, nullable=False, default="pendiente")
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class EvaluacionDecision(Base):
+    __tablename__ = "evaluacion_decisiones"
+
+    id = Column(Integer, primary_key=True, index=True)
+    unit_id = Column(Integer, ForeignKey("item_units.id"), nullable=False, index=True)
+    decision = Column(String, nullable=False)
+    note = Column(String, nullable=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    user_name = Column(String, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class ConsultaPublica(Base):
+    __tablename__ = "consultas_publicas"
+
+    id = Column(Integer, primary_key=True, index=True)
+    modelo_tecnico_id = Column(Integer, nullable=False, index=True)
+    kind = Column(String, nullable=False, index=True)
+    query = Column(String, nullable=False)
+    payload = Column(String, nullable=True)
+    error = Column(String, nullable=True)
+    consulted_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class CatalogoAuditoria(Base):
+    __tablename__ = "catalogo_auditoria"
+
+    id = Column(Integer, primary_key=True, index=True)
+    entity = Column(String, nullable=False, index=True)
+    entity_id = Column(Integer, nullable=True)
+    action = Column(String, nullable=False)
+    summary = Column(String, nullable=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    user_name = Column(String, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class CatalogoMarca(Base):
+    __tablename__ = "catalogo_marcas"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False)
+    name_key = Column(String, nullable=False, unique=True, index=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class CatalogoTipo(Base):
+    __tablename__ = "catalogo_tipos"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False)
+    name_key = Column(String, nullable=False, unique=True, index=True)
+    sort_order = Column(Integer, nullable=False, default=0)
+
+
+class CatalogoModelo(Base):
+    __tablename__ = "catalogo_modelos"
+    __table_args__ = (UniqueConstraint("marca_id", "name_key", name="uq_catalogo_modelo_marca"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    marca_id = Column(Integer, ForeignKey("catalogo_marcas.id"), nullable=False, index=True)
+    tipo_id = Column(Integer, ForeignKey("catalogo_tipos.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    name_key = Column(String, nullable=False, index=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class CatalogoVariante(Base):
+    __tablename__ = "catalogo_variantes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    modelo_id = Column(Integer, ForeignKey("catalogo_modelos.id"), nullable=False, index=True)
+    codigo_fabricante = Column(String, nullable=True)
+    codigo_key = Column(String, nullable=True, unique=True, index=True)
+    denominacion = Column(String, nullable=True)
+    tension = Column(String, nullable=True)
+    frecuencia = Column(String, nullable=True)
+    potencia = Column(String, nullable=True)
+    velocidad = Column(String, nullable=True)
+    anio_desde = Column(Integer, nullable=True)
+    anio_hasta = Column(Integer, nullable=True)
+    anio_aproximado = Column(Boolean, default=False, nullable=False)
+    observaciones = Column(String, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class CatalogoFuente(Base):
+    __tablename__ = "catalogo_fuentes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    titulo = Column(String, nullable=False)
+    url = Column(String, nullable=True)
+    clase = Column(String, nullable=False, default="oficial")
+    nota = Column(String, nullable=True)
+    consultado_en = Column(String, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class CatalogoComponente(Base):
+    __tablename__ = "catalogo_componentes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, nullable=False)
+    name_key = Column(String, nullable=False, index=True)
+    funcion = Column(String, nullable=False)
+    descripcion = Column(String, nullable=True)
+    tipo_pieza = Column(String, nullable=False, index=True)
+    codigo_original = Column(String, nullable=True)
+    codigo_key = Column(String, nullable=True, index=True)
+    material = Column(String, nullable=True)
+    especificacion_electrica = Column(String, nullable=True)
+    fallas = Column(String, nullable=True)
+    fuente_id = Column(Integer, ForeignKey("catalogo_fuentes.id"), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class CatalogoCodigo(Base):
+    __tablename__ = "catalogo_codigos"
+
+    id = Column(Integer, primary_key=True, index=True)
+    componente_id = Column(Integer, ForeignKey("catalogo_componentes.id"), nullable=False, index=True)
+    codigo = Column(String, nullable=False)
+    codigo_key = Column(String, nullable=False, index=True)
+    kind = Column(String, nullable=False, default="alternativo")
+
+
+class CatalogoAplicacion(Base):
+    __tablename__ = "catalogo_aplicaciones"
+
+    id = Column(Integer, primary_key=True, index=True)
+    componente_id = Column(Integer, ForeignKey("catalogo_componentes.id"), nullable=False, index=True)
+    variante_id = Column(Integer, ForeignKey("catalogo_variantes.id"), nullable=False, index=True)
+    posicion = Column(String, nullable=True)
+    cantidad = Column(Integer, nullable=False, default=1)
+
+
+class CatalogoAtributo(Base):
+    __tablename__ = "catalogo_atributos"
+    __table_args__ = (UniqueConstraint("tipo_pieza", "name_key", name="uq_catalogo_atributo_tipo"),)
+
+    id = Column(Integer, primary_key=True, index=True)
+    tipo_pieza = Column(String, nullable=False, index=True)
+    name = Column(String, nullable=False)
+    name_key = Column(String, nullable=False)
+    unidad = Column(String, nullable=True)
+    sort_order = Column(Integer, nullable=False, default=0)
+
+
+class CatalogoMedicion(Base):
+    __tablename__ = "catalogo_mediciones"
+
+    id = Column(Integer, primary_key=True, index=True)
+    componente_id = Column(Integer, ForeignKey("catalogo_componentes.id"), nullable=False, index=True)
+    atributo = Column(String, nullable=False)
+    valor = Column(String, nullable=False)
+    unidad = Column(String, nullable=True)
+    fuente_id = Column(Integer, ForeignKey("catalogo_fuentes.id"), nullable=True)
+
+
+class CatalogoCompatibilidad(Base):
+    __tablename__ = "catalogo_compatibilidades"
+
+    id = Column(Integer, primary_key=True, index=True)
+    origen_id = Column(Integer, ForeignKey("catalogo_componentes.id"), nullable=False, index=True)
+    equivalente_id = Column(Integer, ForeignKey("catalogo_componentes.id"), nullable=False, index=True)
+    estado = Column(String, nullable=False, index=True)
+    evidencia = Column(String, nullable=True)
+    fuente_id = Column(Integer, ForeignKey("catalogo_fuentes.id"), nullable=True)
+    nota = Column(String, nullable=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    user_name = Column(String, nullable=True)
+    verificado_en = Column(String, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class CatalogoValidacion(Base):
+    __tablename__ = "catalogo_validaciones"
+
+    id = Column(Integer, primary_key=True, index=True)
+    compatibilidad_id = Column(Integer, ForeignKey("catalogo_compatibilidades.id"), nullable=False, index=True)
+    estado = Column(String, nullable=False)
+    evidencia = Column(String, nullable=True)
+    nota = Column(String, nullable=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    user_name = Column(String, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class CatalogoDocumento(Base):
+    __tablename__ = "catalogo_documentos"
+
+    id = Column(Integer, primary_key=True, index=True)
+    variante_id = Column(Integer, ForeignKey("catalogo_variantes.id"), nullable=True, index=True)
+    componente_id = Column(Integer, ForeignKey("catalogo_componentes.id"), nullable=True, index=True)
+    kind = Column(String, nullable=False)
+    titulo = Column(String, nullable=False)
+    url = Column(String, nullable=True)
+    fuente_id = Column(Integer, ForeignKey("catalogo_fuentes.id"), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+
+class CatalogoZona(Base):
+    __tablename__ = "catalogo_zonas"
+
+    id = Column(Integer, primary_key=True, index=True)
+    documento_id = Column(Integer, ForeignKey("catalogo_documentos.id"), nullable=False, index=True)
+    componente_id = Column(Integer, ForeignKey("catalogo_componentes.id"), nullable=True, index=True)
+    posicion = Column(String, nullable=True)
+    x = Column(Float, nullable=False)
+    y = Column(Float, nullable=False)
+    w = Column(Float, nullable=False)
+    h = Column(Float, nullable=False)
+
+
+class CatalogoCotizacion(Base):
+    __tablename__ = "catalogo_cotizaciones"
+
+    id = Column(Integer, primary_key=True, index=True)
+    componente_id = Column(Integer, ForeignKey("catalogo_componentes.id"), nullable=True, index=True)
+    variante_id = Column(Integer, ForeignKey("catalogo_variantes.id"), nullable=True, index=True)
+    precio = Column(Integer, nullable=False)
+    moneda = Column(String, nullable=False)
+    proveedor = Column(String, nullable=False)
+    url = Column(String, nullable=True)
+    fecha = Column(String, nullable=True)
+    disponibilidad = Column(String, nullable=True)
+    variante_texto = Column(String, nullable=True)
+    fuente_id = Column(Integer, ForeignKey("catalogo_fuentes.id"), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 
 
 class UnitPhoto(Base):

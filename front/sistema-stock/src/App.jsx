@@ -8,6 +8,8 @@ import SignUp from "./pages/Signup";
 import AuthProvider from "./context/AuthProvider";
 import Items from "./pages/Items";
 import Piezas from "./pages/Piezas";
+import GestionTecnica from "./pages/GestionTecnica";
+import Catalogo from "./pages/Catalogo";
 import Autos from "./pages/Autos";
 import Existencias from "./pages/Existencias";
 import DeletedItemsPage from "./pages/DeletedItem";
@@ -60,6 +62,12 @@ function App() {
             </PrivateRoute>
           } />
 
+          <Route path="/piezas/:unitId/tecnica" element={
+            <PrivateRoute>
+              <GestionTecnica />
+            </PrivateRoute>
+          } />
+
           <Route path="/autos" element={
             <PrivateRoute>
               <Autos />
@@ -91,6 +99,7 @@ function App() {
           <Route path="/admin/obras" element={<ObrasPage />} />
           <Route path="/admin/empleados" element={<EmpleadosPage />} />
           <Route path="/admin/reportes" element={<ReportesPage />} />
+          <Route path="/admin/catalogo" element={<Catalogo />} />
           <Route path="/admin/zones" element={<Navigate to="/admin/warehouses" replace />} />
           <Route path="/deleted-items" element={<DeletedItemsPage />} />
 

@@ -146,7 +146,11 @@ app.include_router(transportes.router)
 app.include_router(reports.router)
 app.include_router(preparados.router)
 import repuestos
+import tecnica
+import catalogo
 app.include_router(repuestos.router)
+app.include_router(tecnica.router)
+app.include_router(catalogo.router)
 
 models.Base.metadata.create_all(bind=engine)
 ensure_zone_schema()
@@ -156,6 +160,8 @@ try:
     seed_categories(_seed_db)
     from obras import seed_obras_from_history
     seed_obras_from_history(_seed_db)
+    from catalogo import seed_catalogo
+    seed_catalogo(_seed_db)
 finally:
     _seed_db.close()
 try:
@@ -1218,9 +1224,10 @@ def _quantity_item_rows(db, text, situation, obra, category, shed_id, broken, wi
     return [item for _rank, item in scored]
 
 
-def _serialize_piece_unit(unit, item, places, photo_count, reserved=0):
+def _serialize_piece_unit(unit, item, places, photo_count, reserved=0, repairable_keys=None):
     inside = int(unit.quantity or 0) if item.inner_quantity else 1
     held = int(reserved or 0)
+    repairable = normalize_lookup(item.category or "") in (repairable_keys or set())
     return {
         "kind": "unit",
         "id": unit.id,
@@ -1239,6 +1246,7 @@ def _serialize_piece_unit(unit, item, places, photo_count, reserved=0):
         "item_id": item.id,
         "item_name": item.name,
         "category": item.category,
+        "is_repairable": repairable,
     }
 
 
@@ -1327,6 +1335,13 @@ def list_pieces(
     places_by_item = _pending_places_by_item(db, quantity_ids)
     reserved_units = reserved_unit_quantities(db, [unit.id for unit, _item in unit_rows])
     reserved_items = reserved_item_quantities(db, quantity_ids)
+    repairable_keys = {
+        normalize_lookup(name)
+        for (name,) in db.query(models.Category.name).filter(
+            models.Category.is_repairable == True,
+            models.Category.is_consumable == False,
+        ).all()
+    }
     data = []
     for kind, _rank, _key, unit, item in page_entries:
         if kind == "item":
@@ -1338,6 +1353,7 @@ def list_pieces(
             places_by_unit.get(unit.id),
             counts.get(unit.id, 1 if unit.image_filename else 0),
             reserved_units.get(unit.id, 0),
+            repairable_keys,
         ))
     total_pages = ceil(total_records / size) if size else 0
     return {
