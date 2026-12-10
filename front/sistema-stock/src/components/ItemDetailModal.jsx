@@ -580,6 +580,11 @@ const PieceCard = ({
                   { label: "Cambiar de categoría", onClick: () => onChangeCategory?.(unit) },
                 ]}
               />
+              {pideFicha(item) && (
+                <Link to={`/piezas/${unit.id}/tecnica`} className="btn btn-sm btn-outline-primary">
+                  Ver ficha técnica
+                </Link>
+              )}
             </div>
           </div>
           <label className="form-check mt-2 mb-0">

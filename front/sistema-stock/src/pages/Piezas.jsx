@@ -640,6 +640,33 @@ const Piezas = () => {
     }
   };
 
+  const linkedItem = searchParams.get("item");
+  const linkedCode = searchParams.get("code") || "";
+
+  useEffect(() => {
+    if (!linkedItem) return undefined;
+    let cancelled = false;
+    getItemById(linkedItem)
+      .then((res) => {
+        if (!cancelled && res?.item) setDetail({ item: res.item, code: linkedCode });
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err.message || "No se pudo abrir la pieza");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [linkedItem, linkedCode]);
+
+  const closeDetail = () => {
+    setDetail(null);
+    if (!searchParams.get("item")) return;
+    const params = new URLSearchParams(searchParams);
+    params.delete("item");
+    params.delete("code");
+    setSearchParams(params, { replace: true });
+  };
+
   const clearError = () => {
     setError("");
     setNotice("");
@@ -997,7 +1024,7 @@ const Piezas = () => {
           item={detail.item}
           isOpen
           focusCode={detail.code}
-          onClose={() => setDetail(null)}
+          onClose={closeDetail}
           onChanged={() => setRevision((value) => value + 1)}
         />
       )}

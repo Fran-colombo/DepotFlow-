@@ -112,7 +112,17 @@ const GestionTecnica = () => {
   return (
     <Dashboard title={title}>
       <div className="d-flex flex-wrap justify-content-between gap-2 mb-3">
-        <Link to="/piezas?tab=maquinas" className="btn btn-outline-secondary btn-sm">Volver a máquinas</Link>
+        <div className="d-flex flex-wrap gap-2">
+          <Link to="/piezas?tab=maquinas" className="btn btn-outline-secondary btn-sm">Volver a máquinas</Link>
+          {ficha?.item_id && (
+            <Link
+              to={`/piezas?item=${ficha.item_id}&code=${encodeURIComponent(ficha.code || "")}`}
+              className="btn btn-outline-primary btn-sm"
+            >
+              Actualizar esta pieza
+            </Link>
+          )}
+        </div>
         <Link to="/piezas?tab=repuestos" className="btn btn-outline-secondary btn-sm">Repuestos del depósito</Link>
       </div>
       {error && <div className="alert alert-danger">{error}</div>}
