@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { deleteItemImage, getItemImageUrl, uploadItemImage } from "../api/items";
+import { useConfirm } from "./ConfirmModal";
 
 const ItemImageModal = ({ item, isOpen, mode = "upload", onClose, onSuccess }) => {
+  const { ask, dialog } = useConfirm();
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
   const [file, setFile] = useState(null);
@@ -51,6 +53,7 @@ const ItemImageModal = ({ item, isOpen, mode = "upload", onClose, onSuccess }) =
       setError("Elegí una foto o un archivo de imagen");
       return;
     }
+    if (!(await ask({ title: hasImage ? "Actualizar imagen" : "Guardar imagen", message: `¿${hasImage ? "Actualizar" : "Guardar"} la imagen de "${item.name}"?`, confirmLabel: "Guardar" }))) return;
     setIsSaving(true);
     setError("");
     try {
@@ -66,7 +69,7 @@ const ItemImageModal = ({ item, isOpen, mode = "upload", onClose, onSuccess }) =
 
   const handleDelete = async () => {
     if (!hasImage) return;
-    if (!window.confirm(`¿Eliminar la imagen de "${item.name}"?`)) return;
+    if (!(await ask({ title: "Eliminar imagen", message: `¿Eliminar la imagen de "${item.name}"?`, confirmLabel: "Eliminar", tone: "danger" }))) return;
     setIsDeleting(true);
     setError("");
     try {
@@ -90,6 +93,7 @@ const ItemImageModal = ({ item, isOpen, mode = "upload", onClose, onSuccess }) =
 
   return (
     <div className="modal d-block" tabIndex="-1" style={{ background: "rgba(16,24,40,0.45)" }}>
+      {dialog}
       <div className={`modal-dialog modal-dialog-centered ${isView ? "modal-lg" : ""}`}>
         <div className="modal-content">
           <div className="modal-header">

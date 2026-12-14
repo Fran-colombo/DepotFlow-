@@ -33,6 +33,7 @@ import {
   updateCompatibilidad,
   updateVariante,
 } from "../api/catalogo";
+import { useConfirm } from "../components/ConfirmModal";
 
 const SKIL_BOM_EXAMPLE = `{
   "marca": "Skil",
@@ -110,6 +111,7 @@ function variantePayload(modeloId, form) {
 }
 
 export default function Catalogo() {
+  const { ask, dialog } = useConfirm();
   const [marcas, setMarcas] = useState([]);
   const [tipos, setTipos] = useState([]);
   const [modelos, setModelos] = useState([]);
@@ -203,7 +205,11 @@ export default function Catalogo() {
     }
   };
 
-  const run = async (action) => {
+  const run = async (action, confirm) => {
+    if (confirm) {
+      const ok = await ask(confirm);
+      if (!ok) return;
+    }
     setError("");
     try {
       await action();
@@ -217,6 +223,7 @@ export default function Catalogo() {
 
   return (
     <Dashboard title="Catálogo técnico">
+      {dialog}
       {error && <div className="alert alert-danger">{error}</div>}
       <form
         className="d-flex gap-2 mb-3"
@@ -265,10 +272,10 @@ export default function Catalogo() {
           </div>
           <form className="d-flex gap-2 mb-3" onSubmit={(event) => event.preventDefault()}>
             <input className="form-control form-control-sm" value={nuevaMarca} onChange={(event) => setNuevaMarca(event.target.value)} placeholder="Nueva marca" />
-            <button className="btn btn-sm btn-outline-primary" type="button" onClick={() => run(async () => { await createMarca(nuevaMarca); setNuevaMarca(""); await loadBase(); })}>Agregar</button>
+            <button className="btn btn-sm btn-outline-primary" type="button" onClick={() => run(async () => { await createMarca(nuevaMarca); setNuevaMarca(""); await loadBase(); }, { title: "Agregar marca", message: `¿Agregar la marca "${nuevaMarca.trim()}"?`, confirmLabel: "Agregar" })}>Agregar</button>
           </form>
           {marcaId && (
-            <button className="btn btn-sm btn-outline-danger mb-3" type="button" onClick={() => run(async () => { await deleteMarca(marcaId); setMarcaId(""); setModelos([]); await loadBase(); })}>Quitar marca</button>
+            <button className="btn btn-sm btn-outline-danger mb-3" type="button" onClick={() => run(async () => { await deleteMarca(marcaId); setMarcaId(""); setModelos([]); await loadBase(); }, { title: "Quitar marca", message: "¿Quitar esta marca del catálogo?", confirmLabel: "Quitar", tone: "danger" })}>Quitar marca</button>
           )}
           <div className="fw-semibold mb-2">Tipo de máquina</div>
           <div className="list-group mb-2">
@@ -280,7 +287,7 @@ export default function Catalogo() {
           </div>
           <form className="d-flex gap-2 mb-3" onSubmit={(event) => event.preventDefault()}>
             <input className="form-control form-control-sm" value={nuevoTipo} onChange={(event) => setNuevoTipo(event.target.value)} placeholder="Nuevo tipo" />
-            <button className="btn btn-sm btn-outline-primary" type="button" onClick={() => run(async () => { await createTipo(nuevoTipo); setNuevoTipo(""); await loadBase(); })}>Agregar</button>
+            <button className="btn btn-sm btn-outline-primary" type="button" onClick={() => run(async () => { await createTipo(nuevoTipo); setNuevoTipo(""); await loadBase(); }, { title: "Agregar tipo", message: `¿Agregar el tipo "${nuevoTipo.trim()}"?`, confirmLabel: "Agregar" })}>Agregar</button>
           </form>
           <div className="fw-semibold mb-2">Modelo</div>
           <div className="list-group mb-2">
@@ -293,7 +300,7 @@ export default function Catalogo() {
           {marcaId && tipoId && (
             <form className="d-flex gap-2" onSubmit={(event) => event.preventDefault()}>
               <input className="form-control form-control-sm" value={nuevoModelo} onChange={(event) => setNuevoModelo(event.target.value)} placeholder="Nuevo modelo" />
-              <button className="btn btn-sm btn-outline-primary" type="button" onClick={() => run(async () => { await createModelo({ marca_id: Number(marcaId), tipo_id: Number(tipoId), name: nuevoModelo }); setNuevoModelo(""); setModelos(await getModelos(marcaId, tipoId)); })}>Agregar</button>
+              <button className="btn btn-sm btn-outline-primary" type="button" onClick={() => run(async () => { await createModelo({ marca_id: Number(marcaId), tipo_id: Number(tipoId), name: nuevoModelo }); setNuevoModelo(""); setModelos(await getModelos(marcaId, tipoId)); }, { title: "Agregar modelo", message: `¿Agregar el modelo "${nuevoModelo.trim()}"?`, confirmLabel: "Agregar" })}>Agregar</button>
             </form>
           )}
         </div>
@@ -302,7 +309,7 @@ export default function Catalogo() {
             <div className="mb-3">
               <div className="d-flex justify-content-between align-items-center">
                 <h2 className="h5 mb-0">{modelo.marca} · {modelo.tipo} · {modelo.name}</h2>
-                <button className="btn btn-sm btn-outline-danger" type="button" onClick={() => run(async () => { await deleteModelo(modelo.id); setModelo(null); setVariante(null); setPlatformBom([]); if (marcaId) setModelos(await getModelos(marcaId, tipoId || undefined)); })}>Quitar modelo</button>
+                <button className="btn btn-sm btn-outline-danger" type="button" onClick={() => run(async () => { await deleteModelo(modelo.id); setModelo(null); setVariante(null); setPlatformBom([]); if (marcaId) setModelos(await getModelos(marcaId, tipoId || undefined)); }, { title: "Quitar modelo", message: `¿Quitar el modelo "${modelo.name}"?`, confirmLabel: "Quitar", tone: "danger" })}>Quitar modelo</button>
               </div>
               <div className="d-flex flex-wrap gap-2 mt-2">
                 {(modelo.variantes || []).map((row) => (
@@ -311,7 +318,7 @@ export default function Catalogo() {
                   </button>
                 ))}
               </div>
-              <button className="btn btn-sm btn-outline-primary mt-2 me-2" type="button" onClick={() => run(async () => { const created = await createVariante({ ...variantePayload(modelo.id, emptyVariante) }); const fresh = await getModelo(modelo.id); setModelo(fresh); setPlatformBom(await getComponentesModelo(modelo.id)); await abrirVariante(created.id); })}>Nueva variante</button>
+              <button className="btn btn-sm btn-outline-primary mt-2 me-2" type="button" onClick={() => run(async () => { const created = await createVariante({ ...variantePayload(modelo.id, emptyVariante) }); const fresh = await getModelo(modelo.id); setModelo(fresh); setPlatformBom(await getComponentesModelo(modelo.id)); await abrirVariante(created.id); }, { title: "Nueva variante", message: `¿Crear una variante nueva en ${modelo.name}?`, confirmLabel: "Crear" })}>Nueva variante</button>
               <div className="border rounded p-3 mt-3">
                 <div className="fw-semibold mb-1">Cargar ficha / BOM de plataforma</div>
                 <p className="small text-secondary mb-2">Pegá JSON con marca, variantes y filas de componentes con códigos OEM. Sirve para fichas tipo Skil 6460.</p>
@@ -329,7 +336,7 @@ export default function Catalogo() {
                       setTipoId(String(result.tipo.id));
                       setModelos(await getModelos(result.marca.id, result.tipo.id));
                       await elegirModelo(result.modelo.id);
-                    })}
+                    }, { title: "Importar ficha", message: "¿Cargar esta ficha/BOM al catálogo? Se crean o reutilizan marca, modelo, variantes y componentes.", confirmLabel: "Importar" })}
                   >
                     Importar ficha
                   </button>
@@ -365,7 +372,7 @@ export default function Catalogo() {
             <div className="border rounded p-3">
               <div className="d-flex justify-content-between">
                 <h2 className="h5">Variante {variante.codigo_fabricante || variante.denominacion}</h2>
-                <button className="btn btn-sm btn-outline-danger" type="button" onClick={() => run(async () => { await deleteVariante(variante.id); setVariante(null); if (modelo) setModelo(await getModelo(modelo.id)); })}>Quitar variante</button>
+                <button className="btn btn-sm btn-outline-danger" type="button" onClick={() => run(async () => { await deleteVariante(variante.id); setVariante(null); if (modelo) setModelo(await getModelo(modelo.id)); }, { title: "Quitar variante", message: `¿Quitar la variante ${variante.codigo_fabricante || variante.denominacion || variante.id}?`, confirmLabel: "Quitar", tone: "danger" })}>Quitar variante</button>
               </div>
               {variante.aviso && <p>{variante.aviso}</p>}
               {variante.despiece_url && <p><a href={variante.despiece_url} target="_blank" rel="noreferrer">Buscador oficial de recambios</a></p>}
@@ -403,7 +410,7 @@ export default function Catalogo() {
                 </div>
               </div>
               <div className="d-flex gap-2 mb-3">
-                <button className="btn btn-sm btn-primary" type="button" onClick={() => run(async () => setVariante(await updateVariante(variante.id, variantePayload(variante.modelo_id, form))))}>Guardar variante</button>
+                <button className="btn btn-sm btn-primary" type="button" onClick={() => run(async () => setVariante(await updateVariante(variante.id, variantePayload(variante.modelo_id, form))), { title: "Guardar variante", message: "¿Guardar los datos de esta variante?", confirmLabel: "Guardar" })}>Guardar variante</button>
                 <button className="btn btn-sm btn-outline-secondary" type="button" onClick={() => run(async () => setPropuesta(await getPropuesta(variante.id)))}>Leer ficha oficial</button>
               </div>
               {propuesta && (
@@ -430,7 +437,7 @@ export default function Catalogo() {
                       setForm(next);
                       setVariante(await getVariante(variante.id));
                       setPropuesta(null);
-                    })}
+                    }, { title: "Guardar ficha", message: "¿Guardar estos datos leídos en la variante?", confirmLabel: "Guardar" })}
                   >
                     Guardar estos datos
                   </button>
@@ -443,7 +450,7 @@ export default function Catalogo() {
                   <button type="button" className="btn btn-link p-0" onClick={() => run(async () => { setParte(await getParte(row.id)); setEquivalencias([]); setComparacion(null); })}>
                     {row.posicion ? `${row.posicion}. ` : ""}{row.name}{row.codigo_original ? ` · ${row.codigo_original}` : ""}
                   </button>
-                  <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => run(async () => { await deleteAplicacion(row.aplicacion_id); setVariante(await getVariante(variante.id)); })}>Quitar</button>
+                  <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => run(async () => { await deleteAplicacion(row.aplicacion_id); setVariante(await getVariante(variante.id)); }, { title: "Quitar componente", message: `¿Quitar "${row.name}" de esta variante?`, confirmLabel: "Quitar", tone: "danger" })}>Quitar</button>
                 </div>
               ))}
               <div className="row g-2 mt-2">
@@ -517,7 +524,7 @@ export default function Catalogo() {
                   setPieza({ name: "", funcion: "", tipo_pieza: "inducido", tipo_libre: "", codigo_original: "", posicion: "", cantidad: 1 });
                   setVariante(await getVariante(variante.id));
                   if (modelo) setPlatformBom(await getComponentesModelo(modelo.id));
-                })}
+                }, { title: "Agregar componente", message: `¿Agregar "${pieza.name.trim() || "este componente"}" a la variante?`, confirmLabel: "Agregar" })}
               >
                 Agregar componente
               </button>
@@ -563,7 +570,7 @@ export default function Catalogo() {
                         setParte(await getParte(parte.id));
                         setVariante(await getVariante(variante.id));
                         if (modelo) setPlatformBom(await getComponentesModelo(modelo.id));
-                      })}
+                      }, { title: "Vincular componente", message: `¿Vincular "${parte.name}" a las variantes marcadas?`, confirmLabel: "Vincular" })}
                     >
                       Vincular a variantes marcadas
                     </button>
@@ -574,7 +581,7 @@ export default function Catalogo() {
                     <input className="form-control form-control-sm" placeholder="Atributo" value={medicion.atributo} onChange={(event) => setMedicion((current) => ({ ...current, atributo: event.target.value }))} />
                     <input className="form-control form-control-sm" placeholder="Valor" value={medicion.valor} onChange={(event) => setMedicion((current) => ({ ...current, valor: event.target.value }))} />
                     <input className="form-control form-control-sm" placeholder="Unidad" value={medicion.unidad} onChange={(event) => setMedicion((current) => ({ ...current, unidad: event.target.value }))} />
-                    <button className="btn btn-sm btn-outline-primary" type="button" onClick={() => run(async () => { await createMedicion({ componente_id: parte.id, ...medicion }); setParte(await getParte(parte.id)); setMedicion({ atributo: "", valor: "", unidad: "" }); })}>Anotar</button>
+                    <button className="btn btn-sm btn-outline-primary" type="button" onClick={() => run(async () => { await createMedicion({ componente_id: parte.id, ...medicion }); setParte(await getParte(parte.id)); setMedicion({ atributo: "", valor: "", unidad: "" }); }, { title: "Anotar medición", message: `¿Guardar la medición "${medicion.atributo || "sin nombre"}"?`, confirmLabel: "Anotar" })}>Anotar</button>
                   </div>
                   <button className="btn btn-sm btn-outline-secondary mt-2" type="button" onClick={() => run(async () => setComparacion(await compararPieza(parte.id)))}>Comparar medidas</button>
                   {comparacion && (
@@ -601,7 +608,7 @@ export default function Catalogo() {
                       <div>{row.evidencia}</div>
                       <div>{row.user_name} · {row.verificado_en}</div>
                       {(row.validaciones || []).length > 1 && <div>Validaciones anteriores: {row.validaciones.length}</div>}
-                      <button className="btn btn-sm btn-outline-dark mt-1" type="button" onClick={() => run(async () => { await updateCompatibilidad(row.id, { origen_id: row.origen_id, equivalente_id: row.equivalente_id, estado: "incompatible", evidencia: row.evidencia || "Rechazada por un administrador", nota: row.nota, fuente_id: row.fuente?.id }); setEquivalencias(await buscarCompatibilidades({ origen_id: parte.id })); })}>Marcar incompatible</button>
+                      <button className="btn btn-sm btn-outline-dark mt-1" type="button" onClick={() => run(async () => { await updateCompatibilidad(row.id, { origen_id: row.origen_id, equivalente_id: row.equivalente_id, estado: "incompatible", evidencia: row.evidencia || "Rechazada por un administrador", nota: row.nota, fuente_id: row.fuente?.id }); setEquivalencias(await buscarCompatibilidades({ origen_id: parte.id })); }, { title: "Marcar incompatible", message: "¿Marcar esta equivalencia como incompatible?", confirmLabel: "Marcar", tone: "danger" })}>Marcar incompatible</button>
                     </div>
                   ))}
                   <div className="row g-2 mt-1">
@@ -615,9 +622,9 @@ export default function Catalogo() {
                     <div className="col-6"><input className="form-control form-control-sm" placeholder="Fuente" value={compat.fuente_titulo} onChange={(event) => setCompat((current) => ({ ...current, fuente_titulo: event.target.value }))} /></div>
                     <div className="col-6"><input className="form-control form-control-sm" placeholder="URL de la fuente" value={compat.fuente_url} onChange={(event) => setCompat((current) => ({ ...current, fuente_url: event.target.value }))} /></div>
                   </div>
-                  <button className="btn btn-sm btn-outline-primary mt-2" type="button" onClick={() => run(async () => { await createCompatibilidad({ origen_id: parte.id, equivalente_id: Number(compat.equivalente_id), estado: compat.estado, evidencia: compat.evidencia, nota: compat.nota, fuente_titulo: compat.fuente_titulo, fuente_url: compat.fuente_url, fuente_clase: compat.fuente_clase }); setEquivalencias(await buscarCompatibilidades({ origen_id: parte.id })); })}>Guardar equivalencia</button>
+                  <button className="btn btn-sm btn-outline-primary mt-2" type="button" onClick={() => run(async () => { await createCompatibilidad({ origen_id: parte.id, equivalente_id: Number(compat.equivalente_id), estado: compat.estado, evidencia: compat.evidencia, nota: compat.nota, fuente_titulo: compat.fuente_titulo, fuente_url: compat.fuente_url, fuente_clase: compat.fuente_clase }); setEquivalencias(await buscarCompatibilidades({ origen_id: parte.id })); }, { title: "Guardar equivalencia", message: "¿Guardar esta equivalencia?", confirmLabel: "Guardar" })}>Guardar equivalencia</button>
                   <div className="mt-2">
-                    <button className="btn btn-sm btn-outline-danger" type="button" onClick={() => run(async () => { await deleteComponente(parte.id); setParte(null); setVariante(await getVariante(variante.id)); })}>Quitar la pieza del catálogo</button>
+                    <button className="btn btn-sm btn-outline-danger" type="button" onClick={() => run(async () => { await deleteComponente(parte.id); setParte(null); setVariante(await getVariante(variante.id)); }, { title: "Quitar pieza", message: `¿Quitar "${parte.name}" del catálogo?`, confirmLabel: "Quitar", tone: "danger" })}>Quitar la pieza del catálogo</button>
                   </div>
                 </div>
               )}
@@ -631,7 +638,7 @@ export default function Catalogo() {
                 <div className="col-4"><input className="form-control form-control-sm" placeholder="Proveedor" value={cotizacion.proveedor} onChange={(event) => setCotizacion((current) => ({ ...current, proveedor: event.target.value }))} /></div>
                 <div className="col-3"><input className="form-control form-control-sm" placeholder="Variante" value={cotizacion.variante_texto} onChange={(event) => setCotizacion((current) => ({ ...current, variante_texto: event.target.value }))} /></div>
               </div>
-              <button className="btn btn-sm btn-outline-primary mt-2" type="button" onClick={() => run(async () => { await createCotizacion({ variante_id: variante.id, precio: Number(cotizacion.precio), moneda: cotizacion.moneda, proveedor: cotizacion.proveedor, url: cotizacion.url, disponibilidad: cotizacion.disponibilidad, variante_texto: cotizacion.variante_texto || variante.codigo_fabricante }); setVariante(await getVariante(variante.id)); })}>Guardar cotización</button>
+              <button className="btn btn-sm btn-outline-primary mt-2" type="button" onClick={() => run(async () => { await createCotizacion({ variante_id: variante.id, precio: Number(cotizacion.precio), moneda: cotizacion.moneda, proveedor: cotizacion.proveedor, url: cotizacion.url, disponibilidad: cotizacion.disponibilidad, variante_texto: cotizacion.variante_texto || variante.codigo_fabricante }); setVariante(await getVariante(variante.id)); }, { title: "Guardar cotización", message: "¿Guardar esta cotización?", confirmLabel: "Guardar" })}>Guardar cotización</button>
               {foto && (
                 <div className="mt-4">
                   <h3 className="h6">Zona sobre la foto</h3>
@@ -640,7 +647,7 @@ export default function Catalogo() {
                     {["posicion", "x", "y", "w", "h"].map((key) => (
                       <input key={key} className="form-control form-control-sm" placeholder={key} value={zona[key]} onChange={(event) => setZona((current) => ({ ...current, [key]: event.target.value }))} />
                     ))}
-                    <button className="btn btn-sm btn-outline-primary" type="button" onClick={() => run(async () => { await createZona({ documento_id: foto.id, componente_id: parte?.id || null, posicion: zona.posicion, x: Number(zona.x), y: Number(zona.y), w: Number(zona.w), h: Number(zona.h) }); setVariante(await getVariante(variante.id)); })}>Marcar</button>
+                    <button className="btn btn-sm btn-outline-primary" type="button" onClick={() => run(async () => { await createZona({ documento_id: foto.id, componente_id: parte?.id || null, posicion: zona.posicion, x: Number(zona.x), y: Number(zona.y), w: Number(zona.w), h: Number(zona.h) }); setVariante(await getVariante(variante.id)); }, { title: "Marcar zona", message: "¿Guardar esta zona sobre la foto?", confirmLabel: "Marcar" })}>Marcar</button>
                   </div>
                 </div>
               )}

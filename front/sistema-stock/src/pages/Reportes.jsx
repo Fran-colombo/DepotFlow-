@@ -16,6 +16,7 @@ import {
 } from "../api/reports";
 import { getItemById, getItems } from "../api/items";
 import FeedbackModal from "../components/FeedbackModal";
+import { useConfirm } from "../components/ConfirmModal";
 import Dashboard from "./Dashboard";
 
 const KIND_OPTIONS = [
@@ -79,6 +80,7 @@ const monthsAgoKey = (months) => {
 };
 
 const ReportesPage = () => {
+  const { ask, dialog } = useConfirm();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get("tab") === "alertas" ? "alertas" : "analisis";
@@ -309,7 +311,7 @@ const ReportesPage = () => {
   };
 
   const remove = async (report) => {
-    if (!window.confirm(`¿Borrar el reporte ${report.name}?`)) return;
+    if (!(await ask({ title: "Borrar reporte", message: `¿Borrar el reporte ${report.name}?`, confirmLabel: "Borrar", tone: "danger" }))) return;
     try {
       await deleteReport(report.id);
       if (editingId === report.id) cancelEdit();
@@ -360,6 +362,7 @@ const ReportesPage = () => {
 
   return (
     <Dashboard title="Reportes">
+      {dialog}
       <ul className="nav nav-tabs mb-3">
         <li className="nav-item">
           <button type="button" className={`nav-link ${tab === "analisis" ? "active" : ""}`} onClick={() => setTab("analisis")}>

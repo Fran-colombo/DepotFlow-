@@ -8,6 +8,7 @@ import { getSheds } from "../api/sheds";
 import ItemDetailModal from "../components/ItemDetailModal";
 import ObraPicker from "../components/ObraPicker";
 import PersonPicker from "../components/PersonPicker";
+import { useConfirm } from "../components/ConfirmModal";
 import { todayKey } from "../components/ViajeModal";
 
 const SITUATIONS = [
@@ -50,6 +51,7 @@ const entraEnLabel = (marca, modelos) => {
 const modelosText = (modelos) => (Array.isArray(modelos) ? modelos.join(", ") : "");
 
 const RepuestoCard = ({ row, usingId, onUsed, onSaved }) => {
+  const { ask, dialog } = useConfirm();
   const [name, setName] = useState(row.name || "");
   const [partNumber, setPartNumber] = useState(row.part_number || "");
   const [marca, setMarca] = useState(row.marca || "");
@@ -83,6 +85,12 @@ const RepuestoCard = ({ row, usingId, onUsed, onSaved }) => {
       setError("El repuesto necesita un nombre");
       return;
     }
+    const ok = await ask({
+      title: "Guardar repuesto",
+      message: `¿Guardar los cambios de "${name.trim()}"?`,
+      confirmLabel: "Guardar",
+    });
+    if (!ok) return;
     setSaving(true);
     setError("");
     try {
@@ -104,6 +112,7 @@ const RepuestoCard = ({ row, usingId, onUsed, onSaved }) => {
 
   return (
     <div className="col-12 col-md-6 col-xl-4">
+      {dialog}
       <div className="border rounded p-3 h-100">
         <div className="d-flex justify-content-between gap-2 mb-1">
           <div className="fw-semibold">{row.name}</div>
@@ -193,6 +202,7 @@ const RepuestoCard = ({ row, usingId, onUsed, onSaved }) => {
 };
 
 const RepuestosPanel = () => {
+  const { ask, dialog } = useConfirm();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("disponible");
   const [rows, setRows] = useState([]);
@@ -237,6 +247,13 @@ const RepuestosPanel = () => {
 
   const markUsed = async (row) => {
     if (usingId) return;
+    const ok = await ask({
+      title: "Marcar usado",
+      message: `¿Marcar "${row.name}" como usado?`,
+      confirmLabel: "Marcar usado",
+      tone: "danger",
+    });
+    if (!ok) return;
     setUsingId(row.id);
     setError("");
     setNotice("");
@@ -260,6 +277,12 @@ const RepuestosPanel = () => {
       setError("El repuesto necesita un nombre");
       return;
     }
+    const ok = await ask({
+      title: "Guardar repuesto",
+      message: `¿Agregar el repuesto "${draft.name.trim()}"?`,
+      confirmLabel: "Guardar",
+    });
+    if (!ok) return;
     setSaving(true);
     setError("");
     setNotice("");
@@ -293,6 +316,7 @@ const RepuestosPanel = () => {
 
   return (
     <>
+      {dialog}
       <div className="d-flex justify-content-between align-items-center gap-2 mb-3">
         <p className="small text-secondary mb-0">Lo que se rescató, también si la máquina ya se tiró.</p>
         <button

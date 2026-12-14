@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import Dashboard from "./Dashboard";
+import { useConfirm } from "../components/ConfirmModal";
 import { getSheds, createShed, updateShed, deleteShed } from "../api/sheds";
 import { getZones, createZone, updateZone, deleteZone } from "../api/zones";
 
 const WarehouseManagement = () => {
+  const { ask, dialog } = useConfirm();
   const [sheds, setSheds] = useState([]);
   const [selectedShedId, setSelectedShedId] = useState("");
   const [zones, setZones] = useState([]);
@@ -81,6 +83,7 @@ const WarehouseManagement = () => {
   const handleCreateShed = async (e) => {
     e.preventDefault();
     if (!newShedName.trim()) return;
+    if (!(await ask({ title: "Crear depósito", message: `¿Crear el depósito "${newShedName.trim()}"?`, confirmLabel: "Crear" }))) return;
     setIsLoading(true);
     try {
       const created = await createShed({ name: newShedName.trim() });
@@ -96,6 +99,7 @@ const WarehouseManagement = () => {
 
   const handleSaveShed = async (shedId) => {
     if (!editingShedName.trim()) return;
+    if (!(await ask({ title: "Actualizar depósito", message: `¿Guardar el nombre "${editingShedName.trim()}"?`, confirmLabel: "Guardar" }))) return;
     setIsLoading(true);
     try {
       await updateShed(shedId, { name: editingShedName.trim() });
@@ -110,7 +114,7 @@ const WarehouseManagement = () => {
   };
 
   const handleDeleteShed = async (shedId) => {
-    if (!window.confirm("¿Eliminar este depósito? Debe estar vacío (sin zonas ni ítems activos).")) {
+    if (!(await ask({ title: "Eliminar depósito", message: "¿Eliminar este depósito? Debe estar vacío (sin zonas ni ítems activos).", confirmLabel: "Eliminar", tone: "danger" }))) {
       return;
     }
     setIsLoading(true);
@@ -128,6 +132,7 @@ const WarehouseManagement = () => {
   const handleCreateZone = async (e) => {
     e.preventDefault();
     if (!newZoneName.trim() || !selectedShedId) return;
+    if (!(await ask({ title: "Crear zona", message: `¿Crear la zona "${newZoneName.trim()}"?`, confirmLabel: "Crear" }))) return;
     setIsLoading(true);
     try {
       await createZone({ name: newZoneName.trim(), shed_id: Number(selectedShedId) });
@@ -143,6 +148,7 @@ const WarehouseManagement = () => {
 
   const handleSaveZone = async (zoneId) => {
     if (!editingZoneName.trim()) return;
+    if (!(await ask({ title: "Actualizar zona", message: `¿Guardar el nombre "${editingZoneName.trim()}"?`, confirmLabel: "Guardar" }))) return;
     setIsLoading(true);
     try {
       await updateZone(zoneId, { name: editingZoneName.trim() });
@@ -157,7 +163,7 @@ const WarehouseManagement = () => {
   };
 
   const handleDeleteZone = async (zoneId) => {
-    if (!window.confirm("¿Eliminar esta zona? Solo es posible si no tiene ítems activos.")) {
+    if (!(await ask({ title: "Eliminar zona", message: "¿Eliminar esta zona? Solo es posible si no tiene ítems activos.", confirmLabel: "Eliminar", tone: "danger" }))) {
       return;
     }
     setIsLoading(true);
@@ -174,6 +180,7 @@ const WarehouseManagement = () => {
 
   return (
     <Dashboard title="Gestión de depósitos">
+      {dialog}
       {error && <div className="alert alert-danger py-2">{error}</div>}
       {success && <div className="alert alert-success py-2">{success}</div>}
 

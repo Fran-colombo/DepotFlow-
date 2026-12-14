@@ -7,6 +7,7 @@ import ObraPicker from "../components/ObraPicker";
 import NumberInput from "../components/NumberInput";
 import { getObras } from "../api/obras";
 import FeedbackModal from "../components/FeedbackModal";
+import { useConfirm } from "../components/ConfirmModal";
 import {
   addServicePlace,
   addTransporteNote,
@@ -1937,12 +1938,17 @@ function PlaceForm({ initial, saving, onSubmit, onCancel }) {
 }
 
 function ServicePlacesModal({ row, isAdmin, onClose, onSaved, onError }) {
+  const { ask, dialog } = useConfirm();
   const places = Array.isArray(row.service_places) ? row.service_places : [];
   const [editingId, setEditingId] = useState(null);
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const run = async (action, message) => {
+  const run = async (action, message, confirm) => {
+    if (confirm) {
+      const ok = await ask(confirm);
+      if (!ok) return;
+    }
     setSaving(true);
     try {
       await action();
@@ -1970,6 +1976,7 @@ function ServicePlacesModal({ row, isAdmin, onClose, onSaved, onError }) {
         onClose();
       }}
     >
+      {dialog}
       <div className="modal-dialog modal-dialog-centered modal-dialog-scrollable" onClick={(e) => e.stopPropagation()}>
         <div className="modal-content">
           <div className="modal-header">
@@ -1993,7 +2000,7 @@ function ServicePlacesModal({ row, isAdmin, onClose, onSaved, onError }) {
                   initial={place}
                   saving={saving}
                   onCancel={() => setEditingId(null)}
-                  onSubmit={(data) => run(() => updateServicePlace(place.id, data), "Quedó el lugar.")}
+                  onSubmit={(data) => run(() => updateServicePlace(place.id, data), "Quedó el lugar.", { title: "Guardar lugar", message: `¿Guardar los cambios de "${place.name}"?`, confirmLabel: "Guardar" })}
                 />
               ) : (
                 <div key={place.id} className="border rounded p-2 mb-2">
@@ -2021,11 +2028,7 @@ function ServicePlacesModal({ row, isAdmin, onClose, onSaved, onError }) {
                         type="button"
                         className="btn btn-link btn-sm p-0 text-danger"
                         disabled={saving}
-                        onClick={() => {
-                          if (window.confirm(`¿Sacar ${place.name}?`)) {
-                            run(() => deleteServicePlace(place.id), "Se sacó el lugar.");
-                          }
-                        }}
+                        onClick={() => run(() => deleteServicePlace(place.id), "Se sacó el lugar.", { title: "Sacar lugar", message: `¿Sacar ${place.name}?`, confirmLabel: "Sacar", tone: "danger" })}
                       >
                         Sacar
                       </button>
@@ -2039,7 +2042,7 @@ function ServicePlacesModal({ row, isAdmin, onClose, onSaved, onError }) {
                 initial={EMPTY_PLACE}
                 saving={saving}
                 onCancel={() => setAdding(false)}
-                onSubmit={(data) => run(() => addServicePlace(row.id, data), "Quedó el lugar.")}
+                onSubmit={(data) => run(() => addServicePlace(row.id, data), "Quedó el lugar.", { title: "Agregar lugar", message: `¿Agregar "${data.name || "este lugar"}"?`, confirmLabel: "Agregar" })}
               />
             ) : (
               <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => { setEditingId(null); setAdding(true); }}>

@@ -24,6 +24,7 @@ import ItemImageModal from "../components/ItemImageModal";
 import ItemDetailModal from "../components/ItemDetailModal";
 import { measureMark } from "../measure";
 import FeedbackModal from "../components/FeedbackModal";
+import { useConfirm } from "../components/ConfirmModal";
 import NoVolvioModal from "../components/NoVolvioModal";
 import PreparadosModal from "../components/PreparadosModal";
 import PrepararChoiceModal from "../components/PrepararChoiceModal";
@@ -34,6 +35,7 @@ const reservedOf = (item) => Math.max(0, Number(item?.reserved_amount || 0));
 const depotOf = (item) => Math.max(0, Number(item?.actualAmount || 0) - reservedOf(item));
 
 const Items = () => {
+  const { ask, dialog } = useConfirm();
   const [items, setItems] = useState([]);
   const [sheds, setSheds] = useState([]);
   const [zones, setZones] = useState([]);
@@ -341,6 +343,7 @@ const Items = () => {
 
   return (
     <Dashboard title="Inventario">
+      {dialog}
       <div className="app-filter-bar">
         <div className="row g-3 align-items-end">
           <div className="col-md-3">
@@ -655,7 +658,7 @@ const Items = () => {
                         </button>
                         <button type="button" className="btn btn-sm btn-outline-danger" disabled={!item.has_image} onClick={async () => {
                           setOpenMenuId(null);
-                          if (!window.confirm(`¿Eliminar la imagen de "${item.name}"?`)) return;
+                          if (!(await ask({ title: "Eliminar imagen", message: `¿Eliminar la imagen de "${item.name}"?`, confirmLabel: "Eliminar", tone: "danger" }))) return;
                           try {
                             await deleteItemImage(item.id);
                             refreshCurrentPage();
@@ -917,7 +920,7 @@ const Items = () => {
                                     disabled={!item.has_image}
                                     onClick={async () => {
                                       setOpenMenuId(null);
-                                      if (!window.confirm(`¿Eliminar la imagen de "${item.name}"?`)) return;
+                                      if (!(await ask({ title: "Eliminar imagen", message: `¿Eliminar la imagen de "${item.name}"?`, confirmLabel: "Eliminar", tone: "danger" }))) return;
                                       try {
                                         await deleteItemImage(item.id);
                                         refreshCurrentPage();

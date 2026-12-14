@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { createCategory, getAdminCategories, updateCategory } from "../api/categories";
+import { useConfirm } from "../components/ConfirmModal";
 import Dashboard from "./Dashboard";
 
 const emptyForm = { name: "", label: "", is_consumable: false, is_repairable: false, unit: "unidad", hint: "" };
@@ -42,6 +43,7 @@ function UnitFields({ idPrefix, form, setForm }) {
 }
 
 const CategoriesPage = () => {
+  const { ask, dialog } = useConfirm();
   const [categories, setCategories] = useState([]);
   const [form, setForm] = useState(emptyForm);
   const [editing, setEditing] = useState(null);
@@ -86,6 +88,7 @@ const CategoriesPage = () => {
 
   const handleCreate = async (e) => {
     e.preventDefault();
+    if (!(await ask({ title: "Agregar categoría", message: `¿Agregar la categoría "${form.name.trim()}"?`, confirmLabel: "Agregar" }))) return;
     setSaving(true);
     setError("");
     try {
@@ -110,6 +113,7 @@ const CategoriesPage = () => {
   const handleEdit = async (e) => {
     e.preventDefault();
     if (!editing) return;
+    if (!(await ask({ title: "Guardar categoría", message: `¿Guardar los cambios de "${editForm.name.trim()}"?`, confirmLabel: "Guardar" }))) return;
     setSaving(true);
     setPopupError("");
     try {
@@ -160,6 +164,7 @@ const CategoriesPage = () => {
 
   return (
     <Dashboard title="Categorías">
+      {dialog}
       <p className="text-secondary">
         El nombre es el que queda en cada artículo. La etiqueta corta es la que se ve en los desplegables. Desactivar una categoría la saca de las altas nuevas y conserva los artículos que ya la usan.
       </p>

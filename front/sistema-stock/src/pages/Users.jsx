@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import useDebouncedValue from "../hooks/useDebouncedValue";
 import { useNavigate } from "react-router-dom";
 import { getUsers, deleteUser, updateUserPassword, updateUserPhone, updateUserTelegram, createUserTelegramLink } from "../api/auth";
+import { useConfirm } from "../components/ConfirmModal";
 import Dashboard from "./Dashboard";
 
 const roleLabel = (value) => {
@@ -19,6 +20,7 @@ const roleBadge = (value) => {
 const canDeactivate = (value) => value !== "admin" && value !== "sysadmin";
 
 const UsersPage = () => {
+  const { ask, dialog } = useConfirm();
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -118,7 +120,7 @@ const UsersPage = () => {
   };
 
   const handleDeleteUser = async (userId) => {
-    if (!window.confirm("¿Estás seguro de desactivar este usuario?")) return;
+    if (!(await ask({ title: "Desactivar usuario", message: "¿Desactivar este usuario?", confirmLabel: "Desactivar", tone: "danger" }))) return;
 
     try {
       await deleteUser(userId);
@@ -291,6 +293,7 @@ const UsersPage = () => {
 
   return (
     <Dashboard>
+      {dialog}
       <div>
         <div className="d-flex flex-column flex-sm-row gap-2 justify-content-between align-items-stretch align-items-sm-center mb-3">
           <h2 className="h4 mb-0">Gestión de usuarios</h2>

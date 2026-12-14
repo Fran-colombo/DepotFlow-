@@ -30,6 +30,7 @@ import {
 import { getObras } from "../api/obras";
 import { getZones } from "../api/zones";
 import FeedbackModal from "./FeedbackModal";
+import { useConfirm } from "./ConfirmModal";
 import ObraPicker from "./ObraPicker";
 import PersonPicker from "./PersonPicker";
 import CodePreview from "./CodePreview";
@@ -54,6 +55,7 @@ const clueFromExtras = (extras, etiqueta) => {
 };
 
 const SuggestIdentidadPanel = ({ name, marca, codigo, extras, unitId, onApply }) => {
+  const { ask, dialog } = useConfirm();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
@@ -84,6 +86,12 @@ const SuggestIdentidadPanel = ({ name, marca, codigo, extras, unitId, onApply })
   };
 
   const accept = async (row) => {
+    const ok = await ask({
+      title: "Aplicar identidad",
+      message: `¿Usar ${row.marca} · ${row.codigo || row.modelo} para esta herramienta?`,
+      confirmLabel: "Usar esta",
+    });
+    if (!ok) return;
     setBusy(true);
     setError("");
     try {
@@ -105,6 +113,7 @@ const SuggestIdentidadPanel = ({ name, marca, codigo, extras, unitId, onApply })
 
   return (
     <div className="border rounded p-2 mt-2">
+      {dialog}
       <div className="d-flex justify-content-between align-items-center gap-2">
         <div className="fw-semibold small mb-0">Sugerir identidad</div>
         <button type="button" className="btn btn-sm btn-outline-secondary" disabled={busy} onClick={run}>
@@ -205,6 +214,7 @@ const PieceCard = ({
   isAdmin = false,
   onFeedback,
 }) => {
+  const { ask, dialog } = useConfirm();
   const [notes, setNotes] = useState([]);
   const [note, setNote] = useState("");
   const [noteBy, setNoteBy] = useState("");
@@ -335,6 +345,12 @@ const PieceCard = ({
       setZoneError(`Las zonas tienen que sumar ${depotHere}`);
       return;
     }
+    const ok = await ask({
+      title: "Guardar zonas",
+      message: `¿Guardar dónde está ${unit.code} en el galpón?`,
+      confirmLabel: "Guardar",
+    });
+    if (!ok) return;
     setSavingZones(true);
     setZoneError("");
     try {
@@ -363,6 +379,14 @@ const PieceCard = ({
       setLocalError("Contá qué se le hizo");
       return;
     }
+    const ok = await ask({
+      title: closing ? "Marcar arreglada" : "Guardar pieza",
+      message: closing
+        ? `¿Marcar ${unit.code} como arreglada?`
+        : `¿Guardar los cambios de ${unit.code}?`,
+      confirmLabel: closing ? "Se arregló" : "Guardar",
+    });
+    if (!ok) return;
     setSavingProfile(true);
     setLocalError("");
     try {
@@ -400,6 +424,13 @@ const PieceCard = ({
 
   const markSpareUsed = async (spareId) => {
     if (usingSpare) return;
+    const ok = await ask({
+      title: "Marcar usado",
+      message: "¿Marcar este repuesto como usado?",
+      confirmLabel: "Marcar usado",
+      tone: "danger",
+    });
+    if (!ok) return;
     setUsingSpare(spareId);
     setLocalError("");
     try {
@@ -418,6 +449,12 @@ const PieceCard = ({
   const saveNote = async () => {
     const description = note.trim();
     if (!description) return;
+    const ok = await ask({
+      title: "Guardar observación",
+      message: "¿Guardar esta observación?",
+      confirmLabel: "Guardar",
+    });
+    if (!ok) return;
     setNoteBusy(true);
     setLocalError("");
     try {
@@ -435,6 +472,12 @@ const PieceCard = ({
   const saveEdit = async () => {
     const description = editText.trim();
     if (!description || editingId == null) return;
+    const ok = await ask({
+      title: "Actualizar observación",
+      message: "¿Guardar los cambios de esta observación?",
+      confirmLabel: "Guardar",
+    });
+    if (!ok) return;
     setNoteBusy(true);
     setLocalError("");
     try {
@@ -493,7 +536,14 @@ const PieceCard = ({
     }
   };
 
-  const removePhoto = async () => {
+  const removePhoto = async (whichLabel) => {
+    const ok = await ask({
+      title: "Quitar foto",
+      message: `¿Quitar ${whichLabel || `la foto de ${unit.code}`}?`,
+      confirmLabel: "Quitar",
+      tone: "danger",
+    });
+    if (!ok) return;
     const current = photos[photoIndex];
     setLocalError("");
     setPhotosBusy(true);
@@ -558,6 +608,7 @@ const PieceCard = ({
 
   return (
     <div className="border rounded p-3 mb-2 bg-white">
+      {dialog}
       <div className="d-flex gap-3">
         {selectable && (
           <input
@@ -654,9 +705,7 @@ const PieceCard = ({
                   photoCount === 1 && {
                     label: "Quitar foto",
                     danger: true,
-                    onClick: () => {
-                      if (window.confirm(`¿Quitar la foto de ${unit.code}?`)) removePhoto();
-                    },
+                    onClick: () => removePhoto(`la foto de ${unit.code}`),
                   },
                 ]}
               />
@@ -1214,7 +1263,7 @@ const PieceCard = ({
                     disabled={photosBusy}
                     onClick={() => {
                       const which = photos.length > 1 ? "esta foto" : `la foto de ${unit.code}`;
-                      if (window.confirm(`¿Quitar ${which}?`)) removePhoto();
+                      removePhoto(which);
                     }}
                   >
                     Quitar esta
