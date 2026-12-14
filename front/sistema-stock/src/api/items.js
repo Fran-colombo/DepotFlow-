@@ -628,11 +628,19 @@ export function discardUnit(unitId, data) {
   });
 }
 
-export function listRepuestos(q = "", status = "") {
+export function listRepuestos(q = "", status = "", options = {}) {
   const params = new URLSearchParams();
   const text = (q || "").trim();
   if (text) params.set("q", text);
   if (status) params.set("status", status);
+  const marca = (options.marca || "").trim();
+  const place = (options.place || "").trim();
+  if (marca) params.set("marca", marca);
+  if (place) params.set("place", place);
+  const page = Number(options.page) > 0 ? Number(options.page) : 1;
+  const pageSize = Number(options.pageSize) > 0 ? Number(options.pageSize) : 12;
+  params.set("page", String(page));
+  params.set("page_size", String(pageSize));
   return apiFetch(`/repuestos?${params.toString()}`);
 }
 

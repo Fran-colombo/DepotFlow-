@@ -1,7 +1,8 @@
 from datetime import datetime
+from math import ceil
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, joinedload
 
@@ -13,6 +14,8 @@ from item_service import ItemServiceError
 
 router = APIRouter()
 db_dependency = Annotated[Session, Depends(get_db)]
+DEFAULT_PAGE_SIZE = 12
+MAX_PAGE_SIZE = 50
 
 
 def part_code_key(value) -> str:
@@ -258,20 +261,31 @@ def list_repuestos(
     current_user: Annotated[dict, Depends(get_current_user)],
     q: str = "",
     status: str = "",
+    marca: str = "",
+    place: str = "",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
 ):
     text = normalize_lookup(q)
     code = part_code_key(q)
+    brand = normalize_lookup(marca)
+    location = normalize_lookup(place)
     wanted = (status or "").strip()
     if wanted and wanted not in ("disponible", "usado"):
         raise HTTPException(status_code=400, detail="El estado tiene que ser disponible o usado")
-    data = []
+    matched = []
     for spare in _all_spares(db):
         if wanted and spare.status != wanted:
+            continue
+        if brand and brand not in normalize_lookup(spare.marca):
+            continue
+        if location and location not in normalize_lookup(spare.place):
             continue
         if text or code:
             blob = " ".join([
                 normalize_lookup(spare.name),
                 normalize_lookup(spare.marca),
+                normalize_lookup(spare.part_number),
                 normalize_lookup(spare.source_model),
                 normalize_lookup(spare.source_code),
                 normalize_lookup(spare.reason),
@@ -281,8 +295,24 @@ def list_repuestos(
             ])
             if text not in blob and (not code or code not in part_code_key(spare.part_number)):
                 continue
-        data.append(spare_public(spare))
-    return {"data": data}
+        matched.append(spare)
+    total_records = len(matched)
+    size = page_size or DEFAULT_PAGE_SIZE
+    total_pages = ceil(total_records / size) if size else 0
+    if total_pages and page > total_pages:
+        page = total_pages
+    start = (page - 1) * size
+    data = [spare_public(spare) for spare in matched[start:start + size]]
+    return {
+        "data": data,
+        "pagination": {
+            "page": page,
+            "total_pages": total_pages or 1,
+            "total_records": total_records,
+            "page_size": size,
+            "has_next": page < total_pages,
+        },
+    }
 
 
 def _replace_modelos(db: Session, spare: models.Repuesto, modelos):

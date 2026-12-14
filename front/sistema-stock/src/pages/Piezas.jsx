@@ -201,10 +201,17 @@ const RepuestoCard = ({ row, usingId, onUsed, onSaved }) => {
   );
 };
 
+const SPARE_PAGE_SIZES = [6, 12, 24];
+
 const RepuestosPanel = () => {
   const { ask, dialog } = useConfirm();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("disponible");
+  const [marca, setMarca] = useState("");
+  const [place, setPlace] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(12);
+  const [pagination, setPagination] = useState({ totalPages: 1, totalRecords: 0 });
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -222,16 +229,28 @@ const RepuestosPanel = () => {
   }, [notice]);
 
   useEffect(() => {
+    setPage(1);
+  }, [query, status, marca, place, pageSize]);
+
+  useEffect(() => {
     let cancelled = false;
     const timer = setTimeout(() => {
       setLoading(true);
-      listRepuestos(query, status)
+      listRepuestos(query, status, { marca, place, page, pageSize })
         .then((res) => {
-          if (!cancelled) setRows(Array.isArray(res?.data) ? res.data : []);
+          if (cancelled) return;
+          setRows(Array.isArray(res?.data) ? res.data : []);
+          setPagination({
+            totalPages: res?.pagination?.total_pages || 1,
+            totalRecords: res?.pagination?.total_records || 0,
+          });
+          const serverPage = Number(res?.pagination?.page) || page;
+          if (serverPage !== page) setPage(serverPage);
         })
         .catch((err) => {
           if (!cancelled) {
             setRows([]);
+            setPagination({ totalPages: 1, totalRecords: 0 });
             setError(err.message || "No se pudieron cargar los repuestos");
           }
         })
@@ -243,7 +262,7 @@ const RepuestosPanel = () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, status, revision]);
+  }, [query, status, marca, place, page, pageSize, revision]);
 
   const markUsed = async (row) => {
     if (usingId) return;
@@ -457,36 +476,79 @@ const RepuestosPanel = () => {
         </div>
       )}
       <div className="mb-3">
-        <label className="form-label" htmlFor="spare-filter">Buscar</label>
-        <input
-          id="spare-filter"
-          className="form-control"
-          placeholder="Nombre, código de pieza, modelo o máquina"
-          value={query}
-          onChange={(e) => {
-            setError("");
-            setNotice("");
-            setQuery(e.target.value);
-          }}
-        />
-        <div className="mt-2" style={{ maxWidth: 240 }}>
-          <label className="form-label" htmlFor="spare-status">Estado</label>
-          <select
-            id="spare-status"
-            className="form-select"
-            value={status}
-            onChange={(e) => setStatus(e.target.value)}
-          >
-            <option value="disponible">Disponibles</option>
-            <option value="usado">Usados</option>
-            <option value="">Todos</option>
-          </select>
+        <div className="row g-2 align-items-end">
+          <div className="col-12 col-md-6 col-xl-4">
+            <label className="form-label" htmlFor="spare-filter">Buscar</label>
+            <input
+              id="spare-filter"
+              className="form-control"
+              placeholder="Nombre, código de pieza, modelo o máquina"
+              value={query}
+              onChange={(e) => {
+                setError("");
+                setNotice("");
+                setQuery(e.target.value);
+              }}
+            />
+          </div>
+          <div className="col-6 col-md-3 col-xl-2">
+            <label className="form-label" htmlFor="spare-status">Estado</label>
+            <select
+              id="spare-status"
+              className="form-select"
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+            >
+              <option value="disponible">Disponibles</option>
+              <option value="usado">Usados</option>
+              <option value="">Todos</option>
+            </select>
+          </div>
+          <div className="col-6 col-md-3 col-xl-2">
+            <label className="form-label" htmlFor="spare-marca">Marca</label>
+            <input
+              id="spare-marca"
+              className="form-control"
+              placeholder="Skil, Bosch…"
+              value={marca}
+              onChange={(e) => setMarca(e.target.value)}
+            />
+          </div>
+          <div className="col-6 col-md-3 col-xl-2">
+            <label className="form-label" htmlFor="spare-place">Dónde está</label>
+            <input
+              id="spare-place"
+              className="form-control"
+              placeholder="Oficina, cajón…"
+              value={place}
+              onChange={(e) => setPlace(e.target.value)}
+            />
+          </div>
+          <div className="col-6 col-md-3 col-xl-2">
+            <label className="form-label" htmlFor="spare-page-size">Por página</label>
+            <select
+              id="spare-page-size"
+              className="form-select"
+              value={pageSize}
+              onChange={(e) => setPageSize(Number(e.target.value) || 12)}
+            >
+              {SPARE_PAGE_SIZES.map((size) => (
+                <option key={size} value={size}>{size}</option>
+              ))}
+            </select>
+          </div>
         </div>
       </div>
       {error && !adding && <div className="alert alert-danger py-2">{error}</div>}
       {notice && <div className="alert alert-success py-2">{notice}</div>}
       {loading && <p className="text-secondary">Cargando…</p>}
       {!loading && rows.length === 0 && <p className="text-secondary">No hay repuestos con ese filtro.</p>}
+      {!loading && pagination.totalRecords > 0 && (
+        <div className="app-muted small mb-2">
+          {pagination.totalRecords} repuesto{pagination.totalRecords === 1 ? "" : "s"}
+          {pagination.totalPages > 1 ? ` · página ${page} de ${pagination.totalPages}` : ""}
+        </div>
+      )}
       <div className="row g-3">
         {rows.map((row) => (
           <RepuestoCard
@@ -498,6 +560,34 @@ const RepuestosPanel = () => {
           />
         ))}
       </div>
+      {!loading && pagination.totalRecords > 0 && (
+        <div className="d-flex justify-content-between align-items-center mt-3 flex-wrap gap-2">
+          <div className="app-muted">
+            Mostrando {rows.length} de {pagination.totalRecords}
+          </div>
+          <div className="btn-group btn-group-sm">
+            <button
+              type="button"
+              className="btn btn-outline-secondary"
+              disabled={page <= 1}
+              onClick={() => setPage((value) => Math.max(1, value - 1))}
+            >
+              Anterior
+            </button>
+            <button type="button" className="btn btn-light border" disabled>
+              {page} / {pagination.totalPages}
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline-secondary"
+              disabled={page >= pagination.totalPages}
+              onClick={() => setPage((value) => value + 1)}
+            >
+              Siguiente
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
 };
