@@ -5,6 +5,7 @@ import {
   buscarCompatibilidades,
   compararPieza,
   createAplicacion,
+  createAplicacionesBulk,
   createComponente,
   createCompatibilidad,
   createCotizacion,
@@ -20,15 +21,53 @@ import {
   deleteMarca,
   deleteModelo,
   deleteVariante,
+  getComponentesModelo,
   getMarcas,
   getModelo,
+  getModelos,
   getParte,
   getPropuesta,
   getTipos,
   getVariante,
+  importBom,
   updateCompatibilidad,
   updateVariante,
 } from "../api/catalogo";
+
+const SKIL_BOM_EXAMPLE = `{
+  "marca": "Skil",
+  "tipo": "Taladro",
+  "plataforma": "60xx/64xx 550-700W",
+  "potencia_plataforma": "550-700W",
+  "observaciones": "Plataforma compartida SKU 50002725 / F 012 646 003",
+  "variantes": [
+    {"codigo_fabricante": "6055", "denominacion": "6055"},
+    {"codigo_fabricante": "6060", "denominacion": "6060"},
+    {"codigo_fabricante": "6062", "denominacion": "6062"},
+    {"codigo_fabricante": "6070", "denominacion": "6070"},
+    {"codigo_fabricante": "6400", "denominacion": "6400"},
+    {"codigo_fabricante": "6402", "denominacion": "6402"},
+    {"codigo_fabricante": "6455", "denominacion": "6455"},
+    {"codigo_fabricante": "6460", "denominacion": "6460", "sku": "50002725"},
+    {"codigo_fabricante": "6462", "denominacion": "6462"}
+  ],
+  "filas": [
+    {
+      "componente": "Inducido / Rotor (con ventilador)",
+      "codigo_original": "F000.605.103",
+      "funcion": "Inducido con ventilador",
+      "tipo_pieza": "inducido",
+      "modelos_compatibles": ["6055", "6060", "6062", "6070", "6400", "6402", "6455", "6460", "6462"]
+    },
+    {
+      "componente": "Campo / Estator (220V)",
+      "codigo_original": "F000.607.068",
+      "funcion": "Estator 220V",
+      "tipo_pieza": "estator",
+      "modelos_compatibles": ["6055", "6060", "6062", "6070", "6400", "6402", "6455", "6460", "6462"]
+    }
+  ]
+}`;
 
 const ESTADOS = [
   ["pendiente", "Pendiente de verificar"],
@@ -94,6 +133,10 @@ export default function Catalogo() {
   const [busqueda, setBusqueda] = useState("");
   const [resultado, setResultado] = useState(null);
   const [error, setError] = useState("");
+  const [bomJson, setBomJson] = useState(SKIL_BOM_EXAMPLE);
+  const [bomNotice, setBomNotice] = useState("");
+  const [platformBom, setPlatformBom] = useState([]);
+  const [linkVariantIds, setLinkVariantIds] = useState([]);
 
   const loadBase = async () => {
     const [brandRows, typeRows] = await Promise.all([getMarcas(), getTipos()]);
@@ -130,6 +173,8 @@ export default function Catalogo() {
     setVariante(null);
     setParte(null);
     setPropuesta(null);
+    setPlatformBom(await getComponentesModelo(id));
+    setLinkVariantIds((data.variantes || []).map((row) => row.id));
   };
 
   const abrirVariante = async (id) => {
@@ -257,7 +302,7 @@ export default function Catalogo() {
             <div className="mb-3">
               <div className="d-flex justify-content-between align-items-center">
                 <h2 className="h5 mb-0">{modelo.marca} · {modelo.tipo} · {modelo.name}</h2>
-                <button className="btn btn-sm btn-outline-danger" type="button" onClick={() => run(async () => { await deleteModelo(modelo.id); setModelo(null); setVariante(null); if (marcaId) setModelos(await getModelos(marcaId, tipoId || undefined)); })}>Quitar modelo</button>
+                <button className="btn btn-sm btn-outline-danger" type="button" onClick={() => run(async () => { await deleteModelo(modelo.id); setModelo(null); setVariante(null); setPlatformBom([]); if (marcaId) setModelos(await getModelos(marcaId, tipoId || undefined)); })}>Quitar modelo</button>
               </div>
               <div className="d-flex flex-wrap gap-2 mt-2">
                 {(modelo.variantes || []).map((row) => (
@@ -266,7 +311,54 @@ export default function Catalogo() {
                   </button>
                 ))}
               </div>
-              <button className="btn btn-sm btn-outline-primary mt-2" type="button" onClick={() => run(async () => { const created = await createVariante({ ...variantePayload(modelo.id, emptyVariante) }); const fresh = await getModelo(modelo.id); setModelo(fresh); await abrirVariante(created.id); })}>Nueva variante</button>
+              <button className="btn btn-sm btn-outline-primary mt-2 me-2" type="button" onClick={() => run(async () => { const created = await createVariante({ ...variantePayload(modelo.id, emptyVariante) }); const fresh = await getModelo(modelo.id); setModelo(fresh); setPlatformBom(await getComponentesModelo(modelo.id)); await abrirVariante(created.id); })}>Nueva variante</button>
+              <div className="border rounded p-3 mt-3">
+                <div className="fw-semibold mb-1">Cargar ficha / BOM de plataforma</div>
+                <p className="small text-secondary mb-2">Pegá JSON con marca, variantes y filas de componentes con códigos OEM. Sirve para fichas tipo Skil 6460.</p>
+                <textarea className="form-control form-control-sm font-monospace" rows="8" value={bomJson} onChange={(event) => setBomJson(event.target.value)} />
+                <div className="d-flex flex-wrap gap-2 mt-2">
+                  <button
+                    className="btn btn-sm btn-primary"
+                    type="button"
+                    onClick={() => run(async () => {
+                      const payload = JSON.parse(bomJson);
+                      const result = await importBom(payload);
+                      setBomNotice(`Cargado: ${result.componentes?.length || 0} piezas, ${result.aplicaciones_creadas || 0} vínculos.`);
+                      await loadBase();
+                      setMarcaId(String(result.marca.id));
+                      setTipoId(String(result.tipo.id));
+                      setModelos(await getModelos(result.marca.id, result.tipo.id));
+                      await elegirModelo(result.modelo.id);
+                    })}
+                  >
+                    Importar ficha
+                  </button>
+                  <button className="btn btn-sm btn-outline-secondary" type="button" onClick={() => setBomJson(SKIL_BOM_EXAMPLE)}>Ejemplo Skil 6460</button>
+                </div>
+                {bomNotice && <div className="alert alert-success py-2 mt-2 mb-0">{bomNotice}</div>}
+              </div>
+              {platformBom.length > 0 && (
+                <div className="border rounded p-3 mt-3">
+                  <div className="fw-semibold mb-2">BOM de la plataforma</div>
+                  {Object.values(platformBom.reduce((acc, row) => {
+                    const key = `${row.id}|${row.codigo_original || ""}`;
+                    if (!acc[key]) {
+                      acc[key] = { ...row, variantes: [] };
+                    }
+                    if (row.codigo_fabricante && !acc[key].variantes.includes(row.codigo_fabricante)) {
+                      acc[key].variantes.push(row.codigo_fabricante);
+                    }
+                    return acc;
+                  }, {})).map((row) => (
+                    <div key={`${row.id}-${row.codigo_original}`} className="small border-bottom py-1">
+                      <button type="button" className="btn btn-link p-0" onClick={() => run(async () => setParte(await getParte(row.id)))}>
+                        {row.name}{row.codigo_original ? ` · ${row.codigo_original}` : ""}
+                      </button>
+                      <div className="text-secondary">Entra en {modelo.marca}: {row.variantes.join(", ") || "variantes de la plataforma"}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
           {variante && (
@@ -369,6 +461,33 @@ export default function Catalogo() {
                   <div className="col-12"><input className="form-control form-control-sm" placeholder="Tipo de pieza" value={pieza.tipo_libre} onChange={(event) => setPieza((current) => ({ ...current, tipo_libre: event.target.value }))} /></div>
                 )}
               </div>
+              {(modelo?.variantes || []).length > 0 && (
+                <div className="mt-2">
+                  <div className="small fw-semibold mb-1">También vincular a estas variantes</div>
+                  <div className="d-flex flex-wrap gap-2">
+                    {(modelo.variantes || []).map((row) => {
+                      const checked = linkVariantIds.includes(row.id) || row.id === variante.id;
+                      return (
+                        <label key={row.id} className="form-check form-check-inline small mb-0">
+                          <input
+                            className="form-check-input"
+                            type="checkbox"
+                            checked={checked}
+                            disabled={row.id === variante.id}
+                            onChange={(event) => {
+                              setLinkVariantIds((current) => {
+                                if (event.target.checked) return Array.from(new Set([...current, row.id]));
+                                return current.filter((id) => id !== row.id);
+                              });
+                            }}
+                          />
+                          {row.codigo_fabricante || row.denominacion || row.id}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <button
                 className="btn btn-sm btn-outline-primary mt-2"
                 type="button"
@@ -379,14 +498,25 @@ export default function Catalogo() {
                     tipo_pieza: pieza.tipo_pieza === "otro" ? pieza.tipo_libre : pieza.tipo_pieza,
                     codigo_original: pieza.codigo_original,
                   });
-                  await createAplicacion({
-                    componente_id: created.id,
-                    variante_id: variante.id,
-                    posicion: pieza.posicion,
-                    cantidad: Number(pieza.cantidad) || 1,
-                  });
+                  const targets = Array.from(new Set([variante.id, ...linkVariantIds]));
+                  if (targets.length > 1) {
+                    await createAplicacionesBulk({
+                      componente_id: created.id,
+                      variante_ids: targets,
+                      posicion: pieza.posicion,
+                      cantidad: Number(pieza.cantidad) || 1,
+                    });
+                  } else {
+                    await createAplicacion({
+                      componente_id: created.id,
+                      variante_id: variante.id,
+                      posicion: pieza.posicion,
+                      cantidad: Number(pieza.cantidad) || 1,
+                    });
+                  }
                   setPieza({ name: "", funcion: "", tipo_pieza: "inducido", tipo_libre: "", codigo_original: "", posicion: "", cantidad: 1 });
                   setVariante(await getVariante(variante.id));
+                  if (modelo) setPlatformBom(await getComponentesModelo(modelo.id));
                 })}
               >
                 Agregar componente
@@ -397,9 +527,47 @@ export default function Catalogo() {
                   <p>{parte.funcion}</p>
                   {parte.codigo_original && <p className="mb-1">Código {parte.codigo_original}</p>}
                   <p className="small">Tipo de pieza: {parte.tipo_pieza}. Una equivalencia probable no figura como confirmada.</p>
-                  {(parte.usos || []).map((row) => (
-                    <div key={row.aplicacion_id} className="small">Se usa en {row.modelo?.marca} {row.modelo?.name} {row.codigo_fabricante}{row.posicion ? `, posición ${row.posicion}` : ""}</div>
-                  ))}
+                  <div className="fw-semibold small mt-2">Usos / Entra en</div>
+                  <table className="table table-sm small mb-2">
+                    <thead>
+                      <tr>
+                        <th>Marca</th>
+                        <th>Modelo</th>
+                        <th>Variante</th>
+                        <th>Pos.</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(parte.usos || []).map((row) => (
+                        <tr key={row.aplicacion_id}>
+                          <td>{row.modelo?.marca || ""}</td>
+                          <td>{row.modelo?.name || ""}</td>
+                          <td>{row.codigo_fabricante || row.denominacion || ""}</td>
+                          <td>{row.posicion || ""}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {(parte.usos || []).length === 0 && <p className="small text-secondary">Sin usos cargados.</p>}
+                  {(modelo?.variantes || []).length > 0 && (
+                    <button
+                      className="btn btn-sm btn-outline-primary mb-2"
+                      type="button"
+                      onClick={() => run(async () => {
+                        const targets = Array.from(new Set([variante.id, ...linkVariantIds]));
+                        await createAplicacionesBulk({
+                          componente_id: parte.id,
+                          variante_ids: targets,
+                          cantidad: 1,
+                        });
+                        setParte(await getParte(parte.id));
+                        setVariante(await getVariante(variante.id));
+                        if (modelo) setPlatformBom(await getComponentesModelo(modelo.id));
+                      })}
+                    >
+                      Vincular a variantes marcadas
+                    </button>
+                  )}
                   <h4 className="h6 mt-3">Mediciones</h4>
                   {(parte.mediciones || []).map((row) => <div key={row.id} className="small">{row.atributo}: {row.valor} {row.unidad}</div>)}
                   <div className="d-flex gap-2 mt-2">

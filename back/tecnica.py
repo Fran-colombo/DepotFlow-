@@ -13,8 +13,8 @@ from auth import get_current_user, get_user_name_by_id, require_admin
 from database import get_db
 from item_categories import category_is_repairable, normalize_lookup
 from item_images import MAX_BYTES, MEDIA_TYPES, _load_image, _save_processed, stored_image_path
-from ficha_identidad import argumentos_busqueda, pista_en_texto
-from fuentes_publicas import buscar_despiece, despiece_publicado, precio_pieza_publicado, precios_publicados
+from ficha_identidad import IDENTITY_IDENTIFICADA, argumentos_busqueda, leer_extras, pista_en_texto
+from fuentes_publicas import buscar_despiece, despiece_publicado, precio_pieza_publicado, precios_publicados, proponer_ficha
 from item_service import ItemServiceError
 from repuestos import _load_disponibles, hints_by_unit, part_code_key, spare_public
 
@@ -568,6 +568,153 @@ def obtener_ficha(
     except Exception:
         catalog_error = "No se pudo leer el catálogo. Se muestran los datos guardados en la máquina."
     return _ficha_payload(db, unit, item, catalog_error)
+
+
+class SugerirIdentidadBody(BaseModel):
+    marca: Optional[str] = None
+    codigo: Optional[str] = None
+    modelo: Optional[str] = None
+    tipo: Optional[str] = None
+    medidas: Optional[str] = None
+    pistas: Optional[str] = None
+    name: Optional[str] = None
+
+
+@router.post("/sugerir-identidad")
+def sugerir_identidad(
+    body: SugerirIdentidadBody,
+    db: db_dependency,
+    current_user: Annotated[dict, Depends(get_current_user)],
+):
+    clues = [
+        body.name,
+        body.marca,
+        body.codigo,
+        body.modelo,
+        body.tipo,
+        body.medidas,
+        body.pistas,
+    ]
+    pista = pista_en_texto(*clues)
+    marca = (body.marca or "").strip() or pista.get("marca") or ""
+    codigo = (body.codigo or "").strip() or pista.get("codigo") or ""
+    modelo = (body.modelo or "").strip() or pista.get("modelo") or codigo
+    candidatos = []
+    seen = set()
+
+    def add(row):
+        key = (
+            normalize_lookup(row.get("marca")),
+            part_code_key(row.get("codigo") or row.get("modelo") or ""),
+        )
+        if not key[0] and not key[1]:
+            return
+        if key in seen:
+            return
+        seen.add(key)
+        candidatos.append(row)
+
+    if marca and (codigo or modelo):
+        try:
+            found = proponer_ficha(marca, modelo or codigo, codigo or modelo)
+            if found and not found.get("error"):
+                add({
+                    "fuente": "ficha_publica",
+                    "marca": marca,
+                    "modelo": found.get("denominacion") or found.get("modelo") or modelo,
+                    "codigo": found.get("codigo_fabricante") or found.get("codigo") or codigo,
+                    "detalle": " · ".join(
+                        part for part in [
+                            found.get("potencia"),
+                            found.get("tension"),
+                            found.get("velocidad"),
+                            found.get("detalle"),
+                        ] if part
+                    ),
+                })
+        except Exception:
+            pass
+
+    needle = normalize_lookup(" ".join(str(part or "") for part in clues if part))
+    if needle:
+        for row in db.query(models.ModeloTecnico).options(joinedload(models.ModeloTecnico.marca)).limit(200).all():
+            brand = row.marca.name if row.marca else ""
+            blob = normalize_lookup(f"{brand} {row.name} {row.numero_comercial or ''} {row.variante or ''} {row.tipo or ''}")
+            if needle in blob or any(token and token in blob for token in needle.split() if len(token) >= 3):
+                add({
+                    "fuente": "modelo_tecnico",
+                    "marca": brand,
+                    "modelo": row.name,
+                    "codigo": row.numero_comercial or row.name,
+                    "detalle": " · ".join(part for part in [row.tipo, row.potencia, row.tension] if part),
+                    "modelo_tecnico_id": row.id,
+                })
+        try:
+            for row in db.query(models.CatalogoVariante).limit(300).all():
+                modelo_row = db.query(models.CatalogoModelo).filter(models.CatalogoModelo.id == row.modelo_id).first()
+                if not modelo_row:
+                    continue
+                brand = db.query(models.CatalogoMarca).filter(models.CatalogoMarca.id == modelo_row.marca_id).first()
+                brand_name = brand.name if brand else ""
+                blob = normalize_lookup(
+                    f"{brand_name} {modelo_row.name} {row.codigo_fabricante or ''} {row.denominacion or ''} {row.potencia or ''}"
+                )
+                if needle in blob or any(token and token in blob for token in needle.split() if len(token) >= 3):
+                    add({
+                        "fuente": "catalogo",
+                        "marca": brand_name,
+                        "modelo": modelo_row.name,
+                        "codigo": row.codigo_fabricante or row.denominacion or "",
+                        "detalle": " · ".join(part for part in [row.potencia, row.tension] if part),
+                        "variante_id": row.id,
+                    })
+        except Exception:
+            pass
+
+    if pista.get("marca") or pista.get("codigo"):
+        add({
+            "fuente": "pista_texto",
+            "marca": pista.get("marca") or "",
+            "modelo": pista.get("modelo") or "",
+            "codigo": pista.get("codigo") or "",
+            "detalle": "Leído del nombre o de las pistas",
+        })
+
+    return {
+        "pista": pista,
+        "candidatos": candidatos[:20],
+        "aviso": "" if candidatos else "No apareció ningún candidato claro. Sumá más pistas o abrí la máquina y mirá el código en el inducido/campo.",
+    }
+
+
+@router.post("/unidades/{unit_id}/aplicar-identidad")
+def aplicar_identidad(
+    unit_id: int,
+    body: SugerirIdentidadBody,
+    db: db_dependency,
+    current_user: Annotated[dict, Depends(get_current_user)],
+):
+    unit, item = _machine(db, unit_id)
+    marca = (body.marca or "").strip()
+    codigo = (body.codigo or "").strip()
+    if not marca or not codigo:
+        raise HTTPException(status_code=400, detail="Para confirmar la identidad hacen falta marca y código")
+    from ficha_identidad import guardar_identidad
+
+    extras = leer_extras(unit.datos_extra)
+    if (body.modelo or "").strip():
+        extras = [row for row in extras if normalize_lookup(row.get("etiqueta")) != "modelo"]
+        extras.append({"etiqueta": "modelo", "valor": body.modelo.strip()})
+    guardar_identidad(unit, marca, codigo, extras, IDENTITY_IDENTIFICADA)
+    db.commit()
+    db.refresh(unit)
+    return {
+        "id": unit.id,
+        "marca": unit.marca or "",
+        "codigo_fabricante": unit.codigo_fabricante or "",
+        "identity_status": unit.identity_status or "",
+        "datos_extra": leer_extras(unit.datos_extra),
+    }
 
 
 @router.put("/unidades/{unit_id}")

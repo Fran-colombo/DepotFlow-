@@ -61,6 +61,7 @@ const UpdateItemModal = ({
   const [pieceName, setPieceName] = useState("");
   const [pieceMarca, setPieceMarca] = useState("");
   const [pieceCodigo, setPieceCodigo] = useState("");
+  const [pieceIdentityStatus, setPieceIdentityStatus] = useState("identificada");
   const [pieceExtras, setPieceExtras] = useState([]);
   const [pieceNote, setPieceNote] = useState("");
   const [pieceDescription, setPieceDescription] = useState("");
@@ -441,6 +442,7 @@ const UpdateItemModal = ({
         name: prev[index]?.name || "",
         marca: prev[index]?.marca || "",
         codigo: prev[index]?.codigo || "",
+        identity_status: prev[index]?.identity_status || "identificada",
         extras: prev[index]?.extras || [],
         quantity: prev[index]?.quantity || "",
       }))
@@ -472,6 +474,7 @@ const UpdateItemModal = ({
           name: unit.name || "",
           marca: unit.marca || "",
           codigo: unit.codigo_fabricante || "",
+          identity_status: unit.identity_status || (unit.marca && unit.codigo_fabricante ? "identificada" : "identificada"),
           extras: unit.datos_extra || [],
           status: unit.status || "",
           status_label: unit.status_label || "",
@@ -479,7 +482,7 @@ const UpdateItemModal = ({
         }));
         setExistingPieces(list);
         setSavedNames(Object.fromEntries(list.map((unit) => [unit.id, unit.name])));
-        setSavedIdentidad(Object.fromEntries(list.map((unit) => [unit.id, { marca: unit.marca, codigo: unit.codigo, extras: unit.extras }])));
+        setSavedIdentidad(Object.fromEntries(list.map((unit) => [unit.id, { marca: unit.marca, codigo: unit.codigo, extras: unit.extras, identity_status: unit.identity_status }])));
         setSavedQuantities(Object.fromEntries(list.map((unit) => [unit.id, unit.quantity])));
       })
       .catch(() => {
@@ -684,7 +687,7 @@ const UpdateItemModal = ({
             setIsLoading(false);
             return;
           }
-          if (pideFicha(createdSub) && !identidadCompleta({ name: pieceName, marca: pieceMarca, codigo: pieceCodigo })) {
+          if (pideFicha(createdSub) && !identidadCompleta({ name: pieceName, marca: pieceMarca, codigo: pieceCodigo, extras: pieceExtras, identity_status: pieceIdentityStatus })) {
             setError("Cada pieza necesita el nombre, la marca y el código del fabricante");
             setIsLoading(false);
             return;
@@ -698,7 +701,7 @@ const UpdateItemModal = ({
             damage_note: pieceBroken ? pieceDamage.trim() : "",
             repair_note: pieceBroken ? pieceRepair.trim() : "",
             ...(createdSub?.inner_quantity ? { quantity: inside } : {}),
-            ...(pideFicha(createdSub) ? identidadPayload({ marca: pieceMarca, codigo: pieceCodigo, extras: pieceExtras }) : {}),
+            ...(pideFicha(createdSub) ? identidadPayload({ marca: pieceMarca, codigo: pieceCodigo, extras: pieceExtras, identity_status: pieceIdentityStatus }) : {}),
           });
           const saved = updated?.code || createPieceCode;
           setAddedCodes((prev) => [...prev, saved]);
@@ -1079,11 +1082,13 @@ const UpdateItemModal = ({
                         marca={pieceMarca}
                         codigo={pieceCodigo}
                         extras={pieceExtras}
+                        identity_status={pieceIdentityStatus}
                         onChange={(patch) => {
                           if ("name" in patch) setPieceName(patch.name);
                           if ("marca" in patch) setPieceMarca(patch.marca);
                           if ("codigo" in patch) setPieceCodigo(patch.codigo);
                           if ("extras" in patch) setPieceExtras(patch.extras);
+                          if ("identity_status" in patch) setPieceIdentityStatus(patch.identity_status);
                         }}
                       />
                     ) : (
@@ -1898,6 +1903,7 @@ const UpdateItemModal = ({
                               marca={piece.marca}
                               codigo={piece.codigo}
                               extras={piece.extras}
+                              identity_status={piece.identity_status || "identificada"}
                               onChange={(patch) =>
                                 setNewPieces((prev) =>
                                   prev.map((row, rowIndex) => (rowIndex === index ? { ...row, ...patch } : row))
@@ -1949,6 +1955,7 @@ const UpdateItemModal = ({
                                 marca={piece.marca}
                                 codigo={piece.codigo}
                                 extras={piece.extras}
+                                identity_status={piece.identity_status || "identificada"}
                                 onChange={(patch) =>
                                   setExistingPieces((prev) =>
                                     prev.map((row) => (row.id === piece.id ? { ...row, ...patch } : row))

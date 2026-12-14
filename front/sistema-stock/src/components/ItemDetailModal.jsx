@@ -45,6 +45,93 @@ import { printLabels } from "./printLabels";
 import useAuth from "../hooks/useAuth";
 import { isMetro, measureMark, measureNoun } from "../measure";
 import NumberInput from "./NumberInput";
+import { aplicarIdentidad, sugerirIdentidad } from "../api/tecnica";
+
+const clueFromExtras = (extras, etiqueta) => {
+  const key = String(etiqueta || "").toLowerCase();
+  const found = (extras || []).find((row) => String(row?.etiqueta || "").toLowerCase() === key);
+  return found?.valor || "";
+};
+
+const SuggestIdentidadPanel = ({ name, marca, codigo, extras, unitId, onApply }) => {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [aviso, setAviso] = useState("");
+  const [candidatos, setCandidatos] = useState([]);
+
+  const run = async () => {
+    setBusy(true);
+    setError("");
+    setAviso("");
+    try {
+      const result = await sugerirIdentidad({
+        name,
+        marca,
+        codigo,
+        tipo: clueFromExtras(extras, "tipo_aparente"),
+        medidas: clueFromExtras(extras, "medidas"),
+        pistas: clueFromExtras(extras, "pistas"),
+        modelo: clueFromExtras(extras, "modelo"),
+      });
+      setCandidatos(Array.isArray(result?.candidatos) ? result.candidatos : []);
+      setAviso(result?.aviso || "");
+    } catch (err) {
+      setError(err.message || "No se pudo sugerir identidad");
+      setCandidatos([]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const accept = async (row) => {
+    setBusy(true);
+    setError("");
+    try {
+      if (unitId) {
+        await aplicarIdentidad(unitId, {
+          marca: row.marca,
+          codigo: row.codigo,
+          modelo: row.modelo,
+        });
+      }
+      onApply?.(row);
+      setAviso("Identidad aplicada.");
+    } catch (err) {
+      setError(err.message || "No se pudo aplicar la identidad");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="border rounded p-2 mt-2">
+      <div className="d-flex justify-content-between align-items-center gap-2">
+        <div className="fw-semibold small mb-0">Sugerir identidad</div>
+        <button type="button" className="btn btn-sm btn-outline-secondary" disabled={busy} onClick={run}>
+          {busy ? "Buscando…" : "Buscar candidatos"}
+        </button>
+      </div>
+      {error && <div className="text-danger small mt-1">{error}</div>}
+      {aviso && <div className="small text-secondary mt-1">{aviso}</div>}
+      {candidatos.map((row, index) => (
+        <div key={`${row.fuente}-${row.codigo}-${index}`} className="small border rounded p-2 mt-2">
+          <div>{row.marca} · {row.codigo || row.modelo}</div>
+          {row.modelo && <div className="text-secondary">{row.modelo}</div>}
+          {row.detalle && <div className="text-secondary">{row.detalle}</div>}
+          <div className="text-secondary">{row.fuente}</div>
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-primary mt-1"
+            disabled={busy || !row.marca || !row.codigo}
+            onClick={() => accept(row)}
+          >
+            Usar esta
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+};
 
 const ACTION_LABEL = {
   retiro: "Retiro",
@@ -130,6 +217,7 @@ const PieceCard = ({
   const [draftName, setDraftName] = useState(unit.name || "");
   const [draftMarca, setDraftMarca] = useState(unit.marca || "");
   const [draftCodigo, setDraftCodigo] = useState(unit.codigo_fabricante || "");
+  const [draftIdentityStatus, setDraftIdentityStatus] = useState(unit.identity_status || (unit.marca && unit.codigo_fabricante ? "identificada" : "identificada"));
   const [draftExtras, setDraftExtras] = useState(Array.isArray(unit.datos_extra) ? unit.datos_extra : []);
   const [draftDescription, setDraftDescription] = useState(unit.description || "");
   const [draftBroken, setDraftBroken] = useState(Boolean(unit.is_broken));
@@ -266,7 +354,7 @@ const PieceCard = ({
       return;
     }
     const fichaPieza = pideFicha(item);
-    if (fichaPieza && !identidadCompleta({ name: draftName, marca: draftMarca, codigo: draftCodigo })) {
+    if (fichaPieza && !identidadCompleta({ name: draftName, marca: draftMarca, codigo: draftCodigo, extras: draftExtras, identity_status: draftIdentityStatus })) {
       setLocalError("Cada pieza necesita el nombre, la marca y el código del fabricante");
       return;
     }
@@ -291,7 +379,7 @@ const PieceCard = ({
             .map((row) => ({ name: row.name.trim(), part_number: row.part_number.trim() }))
           : [],
         ...(closing ? { fix_note: draftFix.trim() } : {}),
-        ...(fichaPieza ? identidadPayload({ marca: draftMarca, codigo: draftCodigo, extras: draftExtras }) : {}),
+        ...(fichaPieza ? identidadPayload({ marca: draftMarca, codigo: draftCodigo, extras: draftExtras, identity_status: draftIdentityStatus }) : {}),
       });
       onReload?.();
       const found = Array.isArray(saved?.spare_hints) ? saved.spare_hints.length : 0;
@@ -697,7 +785,11 @@ const PieceCard = ({
                         {spare.reason ? `. Se tiró porque ${spare.reason}` : ""}
                       </div>
                       {Array.isArray(spare.modelos) && spare.modelos.length > 0 && (
-                        <div>Entra en: {spare.modelos.join(", ")}</div>
+                        <div>
+                          {spare.marca
+                            ? `Entra en ${spare.marca}: ${spare.modelos.join(", ")}`
+                            : `Entra en: ${spare.modelos.join(", ")}`}
+                        </div>
                       )}
                       {spare.place && <div>Está en: {spare.place}</div>}
                       {spare.observation && <div>{spare.observation}</div>}
@@ -797,11 +889,31 @@ const PieceCard = ({
                   marca={draftMarca}
                   codigo={draftCodigo}
                   extras={draftExtras}
+                  identity_status={draftIdentityStatus}
                   onChange={(patch) => {
                     if ("name" in patch) setDraftName(patch.name);
                     if ("marca" in patch) setDraftMarca(patch.marca);
                     if ("codigo" in patch) setDraftCodigo(patch.codigo);
                     if ("extras" in patch) setDraftExtras(patch.extras);
+                    if ("identity_status" in patch) setDraftIdentityStatus(patch.identity_status);
+                  }}
+                />
+                <SuggestIdentidadPanel
+                  name={draftName}
+                  marca={draftMarca}
+                  codigo={draftCodigo}
+                  extras={draftExtras}
+                  unitId={unit.id}
+                  onApply={(row) => {
+                    setDraftMarca(row.marca || "");
+                    setDraftCodigo(row.codigo || "");
+                    setDraftIdentityStatus("identificada");
+                    if (row.modelo) {
+                      setDraftExtras((current) => {
+                        const without = (current || []).filter((item) => String(item.etiqueta || "").toLowerCase() !== "modelo");
+                        return [...without, { etiqueta: "modelo", valor: row.modelo }];
+                      });
+                    }
                   }}
                 />
               </div>
@@ -1163,6 +1275,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
   const [pieceName, setPieceName] = useState("");
   const [pieceMarca, setPieceMarca] = useState("");
   const [pieceCodigo, setPieceCodigo] = useState("");
+  const [pieceIdentityStatus, setPieceIdentityStatus] = useState("identificada");
   const [pieceExtras, setPieceExtras] = useState([]);
   const [pieceNote, setPieceNote] = useState("");
   const [pieceDescription, setPieceDescription] = useState("");
@@ -1393,7 +1506,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
       return;
     }
     const fichaPieza = pideFicha(item);
-    if (fichaPieza && !identidadCompleta({ name: pieceName, marca: pieceMarca, codigo: pieceCodigo })) {
+    if (fichaPieza && !identidadCompleta({ name: pieceName, marca: pieceMarca, codigo: pieceCodigo, extras: pieceExtras, identity_status: pieceIdentityStatus })) {
       setError("Cada pieza necesita el nombre, la marca y el código del fabricante");
       return;
     }
@@ -1414,7 +1527,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
         damage_note: pieceBroken ? pieceDamage.trim() : "",
         repair_note: pieceBroken ? pieceRepair.trim() : "",
         ...(innerQuantity ? { quantity: inside } : {}),
-        ...(fichaPieza ? identidadPayload({ marca: pieceMarca, codigo: pieceCodigo, extras: pieceExtras }) : {}),
+        ...(fichaPieza ? identidadPayload({ marca: pieceMarca, codigo: pieceCodigo, extras: pieceExtras, identity_status: pieceIdentityStatus }) : {}),
       });
       setPieceName("");
       setPieceMarca("");
@@ -2227,11 +2340,13 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                               marca={pieceMarca}
                               codigo={pieceCodigo}
                               extras={pieceExtras}
+                              identity_status={pieceIdentityStatus}
                               onChange={(patch) => {
                                 if ("name" in patch) setPieceName(patch.name);
                                 if ("marca" in patch) setPieceMarca(patch.marca);
                                 if ("codigo" in patch) setPieceCodigo(patch.codigo);
                                 if ("extras" in patch) setPieceExtras(patch.extras);
+                                if ("identity_status" in patch) setPieceIdentityStatus(patch.identity_status);
                               }}
                             />
                           ) : (
@@ -2308,7 +2423,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                         <button
                           type="button"
                           className="btn btn-primary"
-                          disabled={busy || Boolean(prefixProblem(piecePrefixChoice)) || !pieceName.trim() || (pideFicha(item) && !identidadCompleta({ name: pieceName, marca: pieceMarca, codigo: pieceCodigo })) || (innerQuantity && !(parseInt(pieceInside, 10) >= 1))}
+                          disabled={busy || Boolean(prefixProblem(piecePrefixChoice)) || !pieceName.trim() || (pideFicha(item) && !identidadCompleta({ name: pieceName, marca: pieceMarca, codigo: pieceCodigo, extras: pieceExtras, identity_status: pieceIdentityStatus })) || (innerQuantity && !(parseInt(pieceInside, 10) >= 1))}
                           onClick={savePiece}
                         >
                           Agregar

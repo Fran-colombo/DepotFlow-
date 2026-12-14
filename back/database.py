@@ -739,6 +739,9 @@ def ensure_inventory_schema():
     if _column_exists("repuestos", "id") and not _column_exists("repuestos", "place"):
         with engine.begin() as conn:
             conn.execute(text("ALTER TABLE repuestos ADD COLUMN place VARCHAR"))
+    if _column_exists("repuestos", "id") and not _column_exists("repuestos", "marca"):
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE repuestos ADD COLUMN marca VARCHAR"))
 
     with engine.begin() as conn:
         conn.execute(text("""
@@ -1166,6 +1169,7 @@ def ensure_inventory_schema():
         ("fecha_adquisicion", "ALTER TABLE item_units ADD COLUMN fecha_adquisicion VARCHAR"),
         ("observaciones_tecnicas", "ALTER TABLE item_units ADD COLUMN observaciones_tecnicas VARCHAR"),
         ("estado_tecnico", "ALTER TABLE item_units ADD COLUMN estado_tecnico VARCHAR"),
+        ("identity_status", "ALTER TABLE item_units ADD COLUMN identity_status VARCHAR"),
     ):
         if _column_exists("item_units", "id") and not _column_exists("item_units", column):
             with engine.begin() as conn:

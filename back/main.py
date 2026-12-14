@@ -13,7 +13,7 @@ import logging
 import threading
 import os
 import admin
-from sqlalchemy import func, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session, contains_eager
 from typing import Annotated, Optional
 from datetime import datetime
@@ -58,7 +58,13 @@ import sysadmin
 import transportes
 import reports
 import preparados
-from ficha_identidad import exigir_identidad, guardar_identidad, leer_extras
+from ficha_identidad import (
+    IDENTITY_SIN_IDENTIFICAR,
+    exigir_identidad,
+    guardar_identidad,
+    identity_pending,
+    leer_extras,
+)
 from item_categories import category_is_consumable, category_is_repairable, category_units_by_name, normalize_lookup, seed_categories
 from pydantic import BaseModel
 from observations import add_unit_observation
@@ -682,9 +688,10 @@ def update_item_by_id(
             if not unit:
                 raise ItemServiceError("La pieza no pertenece a esta subcategoría")
             rename_unit(unit, row.name)
-            if row.marca is not None or row.codigo_fabricante is not None or row.extras is not None:
-                exigir_identidad(db, item, row.marca, row.codigo_fabricante)
-                guardar_identidad(unit, row.marca, row.codigo_fabricante, row.extras)
+            if row.marca is not None or row.codigo_fabricante is not None or row.extras is not None or getattr(row, "identity_status", None) is not None:
+                status = getattr(row, "identity_status", None)
+                exigir_identidad(db, item, row.marca, row.codigo_fabricante, status, row.extras)
+                guardar_identidad(unit, row.marca, row.codigo_fabricante, row.extras, status)
 
         if item.inner_quantity:
             if item_update.action == itemDTO.ActionEnum.rest and (item_update.quantity or 0) > 0:
@@ -789,7 +796,14 @@ def update_item_by_id(
                 codes.append(code)
                 names_by_code[code] = piece.name
                 identity_by_code[code] = piece
-                exigir_identidad(db, item, piece.marca, piece.codigo_fabricante)
+                exigir_identidad(
+                    db,
+                    item,
+                    piece.marca,
+                    piece.codigo_fabricante,
+                    getattr(piece, "identity_status", None),
+                    piece.extras,
+                )
 
         updated = adjust_item_stock(
             db,
@@ -804,7 +818,13 @@ def update_item_by_id(
                 unit = db.query(models.ItemUnit).filter(models.ItemUnit.code == code).first()
                 if not unit:
                     continue
-                guardar_identidad(unit, piece.marca, piece.codigo_fabricante, piece.extras)
+                guardar_identidad(
+                    unit,
+                    piece.marca,
+                    piece.codigo_fabricante,
+                    piece.extras,
+                    getattr(piece, "identity_status", None),
+                )
             db.commit()
         if quantity_change > 0:
             _record_stock_entry(
@@ -1029,9 +1049,9 @@ def _piece_place(unit: models.ItemUnit, item: models.Item | None, places) -> str
     return " · ".join(names) if names else "En obra"
 
 
-def _pieces_active(text, broken, without_image, situation, obra, category, shed_id, unlabeled=False, family=""):
+def _pieces_active(text, broken, without_image, situation, obra, category, shed_id, unlabeled=False, family="", identity_pending_only=False):
     return bool(
-        text or broken or without_image or situation or obra or category or shed_id or unlabeled
+        text or broken or without_image or situation or obra or category or shed_id or unlabeled or identity_pending_only
         or (family or "").strip() in ("maquinas", "productos")
     )
 
@@ -1055,7 +1075,7 @@ def _apply_piece_family(query, db, family):
     return query.filter(or_(models.Item.category.is_(None), models.Item.category.notin_(names)))
 
 
-def _pieces_query(db, broken, without_image, situation, obra, category, shed_id, unlabeled=False, family=""):
+def _pieces_query(db, broken, without_image, situation, obra, category, shed_id, unlabeled=False, family="", identity_pending_only=False):
     query = (
         db.query(models.ItemUnit, models.Item)
         .join(models.Item, models.Item.id == models.ItemUnit.item_id)
@@ -1109,6 +1129,17 @@ def _pieces_query(db, broken, without_image, situation, obra, category, shed_id,
         ))
     if unlabeled:
         query = query.filter(models.ItemUnit.labeled.is_(False))
+    if identity_pending_only:
+        query = query.filter(
+            or_(
+                models.ItemUnit.identity_status == IDENTITY_SIN_IDENTIFICAR,
+                and_(
+                    or_(models.ItemUnit.identity_status.is_(None), models.ItemUnit.identity_status == ""),
+                    or_(models.ItemUnit.marca.is_(None), models.ItemUnit.marca == ""),
+                    or_(models.ItemUnit.codigo_fabricante.is_(None), models.ItemUnit.codigo_fabricante == ""),
+                ),
+            )
+        )
     return _apply_piece_family(query, db, family)
 
 
@@ -1255,6 +1286,10 @@ def _serialize_piece_unit(unit, item, places, photo_count, reserved=0, repairabl
         "available": max(0, inside - held) if item.inner_quantity else (0 if unit.status != "en_stock" else 1),
         "is_broken": bool(unit.is_broken),
         "labeled": bool(unit.labeled),
+        "identity_status": unit.identity_status or "",
+        "identity_pending": identity_pending(unit),
+        "marca": unit.marca or "",
+        "codigo_fabricante": unit.codigo_fabricante or "",
         "has_image": bool(unit.image_filename),
         "photo_count": photo_count,
         "image_filename": unit.image_filename,
@@ -1289,10 +1324,10 @@ def _serialize_piece_item(item, pending_places, reserved=0):
     }
 
 
-def _combined_piece_entries(db, text, broken, without_image, unlabeled, situation, obra, category, shed_id, family=""):
-    query = _pieces_query(db, broken, without_image, situation, obra, category, shed_id, unlabeled, family)
+def _combined_piece_entries(db, text, broken, without_image, unlabeled, situation, obra, category, shed_id, family="", identity_pending_only=False):
+    query = _pieces_query(db, broken, without_image, situation, obra, category, shed_id, unlabeled, family, identity_pending_only)
     unit_rows = _pieces_rows(query, text)
-    coded_only = (family or "").strip() in ("maquinas", "productos")
+    coded_only = (family or "").strip() in ("maquinas", "productos") or identity_pending_only
     quantity_items = [] if coded_only else _quantity_item_rows(
         db, text, situation, obra, category, shed_id, broken, without_image, unlabeled
     )
@@ -1317,6 +1352,7 @@ def list_pieces(
     broken: bool = False,
     without_image: bool = False,
     unlabeled: bool = False,
+    identity_pending: bool = False,
     situation: str = "",
     obra: str = "",
     category: str = "",
@@ -1332,7 +1368,7 @@ def list_pieces(
     category = (category or "").strip()
     family = (family or "").strip()
     entries = _combined_piece_entries(
-        db, text, broken, without_image, unlabeled, situation, obra, category, shed_id, family
+        db, text, broken, without_image, unlabeled, situation, obra, category, shed_id, family, identity_pending
     )
     size = min(page_size or limit, 100)
     total_records = len(entries)
@@ -1667,6 +1703,7 @@ def export_pieces(
     broken: bool = False,
     without_image: bool = False,
     unlabeled: bool = False,
+    identity_pending: bool = False,
     situation: str = "",
     obra: str = "",
     category: str = "",
@@ -1678,10 +1715,10 @@ def export_pieces(
     obra = (obra or "").strip()
     category = (category or "").strip()
     family = (family or "").strip()
-    if not _pieces_active(text, broken, without_image, situation, obra, category, shed_id, unlabeled, family):
+    if not _pieces_active(text, broken, without_image, situation, obra, category, shed_id, unlabeled, family, identity_pending):
         raise HTTPException(status_code=400, detail="Elegí un filtro o un texto para exportar")
     entries = _combined_piece_entries(
-        db, text, broken, without_image, unlabeled, situation, obra, category, shed_id, family
+        db, text, broken, without_image, unlabeled, situation, obra, category, shed_id, family, identity_pending
     )
     unit_rows = [(unit, item) for kind, _rank, _key, unit, item in entries if kind == "unit"]
     away_ids = [
@@ -1845,6 +1882,8 @@ def list_item_units(
             "modelo": break_hints.get(unit.id, {}).get("modelo", unit.modelo or ""),
             "marca": unit.marca or "",
             "codigo_fabricante": unit.codigo_fabricante or "",
+            "identity_status": unit.identity_status or "",
+            "identity_pending": identity_pending(unit),
             "datos_extra": leer_extras(unit.datos_extra),
             "needs": break_hints.get(unit.id, {}).get("needs", []),
             "spare_hints": break_hints.get(unit.id, {}).get("spare_hints", []),
@@ -1877,6 +1916,7 @@ class PieceCreateBody(BaseModel):
     quantity: Optional[int] = None
     marca: Optional[str] = None
     codigo_fabricante: Optional[str] = None
+    identity_status: Optional[str] = None
     extras: list[ExtraDatoBody] = []
 
 
@@ -1938,6 +1978,7 @@ class PieceUpdateBody(BaseModel):
     needs: list[NeedBody] = []
     marca: Optional[str] = None
     codigo_fabricante: Optional[str] = None
+    identity_status: Optional[str] = None
     extras: Optional[list[ExtraDatoBody]] = None
 
 
@@ -1955,6 +1996,8 @@ def _piece_response(unit) -> dict:
         "item_id": unit.item_id,
         "marca": unit.marca or "",
         "codigo_fabricante": unit.codigo_fabricante or "",
+        "identity_status": unit.identity_status or "",
+        "identity_pending": identity_pending(unit),
         "datos_extra": leer_extras(unit.datos_extra),
     }
 
@@ -1972,7 +2015,7 @@ def create_piece(
     if not item.track_units:
         raise HTTPException(status_code=400, detail="Esta subcategoría no identifica piezas")
     try:
-        exigir_identidad(db, item, body.marca, body.codigo_fabricante)
+        exigir_identidad(db, item, body.marca, body.codigo_fabricante, body.identity_status, body.extras)
         code = (body.code or "").strip()
         if not code:
             from unit_service import codes_for_prefixes, infer_prefix
@@ -1981,7 +2024,7 @@ def create_piece(
         units = create_units_for_item(db, item, 1, codes=[code])
         unit = units[0]
         apply_piece_profile(unit, body.name, body.is_broken, body.damage_note, body.repair_note, body.description)
-        guardar_identidad(unit, body.marca, body.codigo_fabricante, body.extras)
+        guardar_identidad(unit, body.marca, body.codigo_fabricante, body.extras, body.identity_status)
         sync_breakage(db, unit, False)
         content = 1
         if item.inner_quantity:
@@ -2156,16 +2199,15 @@ def update_piece(
         apply_piece_profile(unit, body.name, body.is_broken, body.damage_note, body.repair_note, body.description)
         if body.modelo is not None:
             unit.modelo = (body.modelo or "").strip() or None
-        if body.marca is not None or body.codigo_fabricante is not None or body.extras is not None:
+        if body.marca is not None or body.codigo_fabricante is not None or body.extras is not None or body.identity_status is not None:
             item = db.query(models.Item).filter(models.Item.id == unit.item_id).first()
+            next_marca = body.marca if body.marca is not None else unit.marca
+            next_codigo = body.codigo_fabricante if body.codigo_fabricante is not None else unit.codigo_fabricante
+            next_extras = body.extras if body.extras is not None else leer_extras(unit.datos_extra)
+            next_status = body.identity_status if body.identity_status is not None else unit.identity_status
             if item:
-                exigir_identidad(db, item, body.marca if body.marca is not None else unit.marca, body.codigo_fabricante if body.codigo_fabricante is not None else unit.codigo_fabricante)
-            guardar_identidad(
-                unit,
-                body.marca if body.marca is not None else unit.marca,
-                body.codigo_fabricante if body.codigo_fabricante is not None else unit.codigo_fabricante,
-                body.extras if body.extras is not None else leer_extras(unit.datos_extra),
-            )
+                exigir_identidad(db, item, next_marca, next_codigo, next_status, next_extras)
+            guardar_identidad(unit, next_marca, next_codigo, next_extras, next_status)
         if body.is_broken:
             needs = repuestos.replace_needs(db, unit, [row.model_dump() for row in body.needs])
         else:

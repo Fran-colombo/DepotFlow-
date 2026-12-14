@@ -442,6 +442,41 @@ class AplicacionBody(BaseModel):
     cantidad: int = 1
 
 
+class AplicacionBulkBody(BaseModel):
+    componente_id: int
+    variante_ids: list[int] = []
+    posicion: Optional[str] = None
+    cantidad: int = 1
+
+
+class BomVarianteBody(BaseModel):
+    codigo_fabricante: Optional[str] = None
+    denominacion: Optional[str] = None
+    sku: Optional[str] = None
+    potencia: Optional[str] = None
+    tension: Optional[str] = None
+
+
+class BomFilaBody(BaseModel):
+    componente: str
+    codigo_original: Optional[str] = None
+    funcion: Optional[str] = None
+    tipo_pieza: Optional[str] = None
+    modelos_compatibles: list[str] = []
+    posicion: Optional[str] = None
+    cantidad: int = 1
+
+
+class BomImportBody(BaseModel):
+    marca: str
+    tipo: Optional[str] = "Taladro"
+    plataforma: str
+    variantes: list[BomVarianteBody] = []
+    filas: list[BomFilaBody] = []
+    potencia_plataforma: Optional[str] = None
+    observaciones: Optional[str] = None
+
+
 class MedicionBody(BaseModel):
     componente_id: int
     atributo: str
@@ -1372,10 +1407,9 @@ def borrar_variante(variante_id: int, db: db_dependency, current_user: Annotated
 @router.post("/components")
 def crear_componente(body: ComponenteBody, db: db_dependency, current_user: Annotated[dict, Depends(get_current_user)]):
     require_admin(current_user)
-    row = _nuevo_componente(db, body)
-    db.add(row)
-    db.flush()
-    _audit(db, current_user, "catalogo_componente", row.id, "alta", row.name)
+    row, created = _find_or_create_componente(db, body)
+    if created:
+        _audit(db, current_user, "catalogo_componente", row.id, "alta", row.name)
     db.commit()
     return _parte_publica(db, row.id)
 
@@ -1403,6 +1437,153 @@ def _nuevo_componente(db, body: ComponenteBody) -> models.CatalogoComponente:
         fuente_id=body.fuente_id,
         created_at=datetime.utcnow(),
     )
+
+
+def _find_or_create_componente(db, body: ComponenteBody) -> tuple[models.CatalogoComponente, bool]:
+    codigo = _clean(body.codigo_original)
+    key = part_code_key(codigo)
+    if key:
+        existing = (
+            db.query(models.CatalogoComponente)
+            .filter(models.CatalogoComponente.codigo_key == key)
+            .first()
+        )
+        if existing:
+            return existing, False
+    row = _nuevo_componente(db, body)
+    db.add(row)
+    db.flush()
+    return row, True
+
+
+def _ensure_aplicacion(db, componente_id: int, variante_id: int, posicion: Optional[str], cantidad: int):
+    pos = _clean(posicion) or None
+    qty = cantidad if cantidad and cantidad >= 1 else 1
+    taken = (
+        db.query(models.CatalogoAplicacion)
+        .filter(
+            models.CatalogoAplicacion.componente_id == componente_id,
+            models.CatalogoAplicacion.variante_id == variante_id,
+            models.CatalogoAplicacion.posicion == pos,
+        )
+        .first()
+    )
+    if taken:
+        return taken, False
+    row = models.CatalogoAplicacion(
+        componente_id=componente_id,
+        variante_id=variante_id,
+        posicion=pos,
+        cantidad=qty,
+    )
+    db.add(row)
+    db.flush()
+    return row, True
+
+
+def _ensure_marca(db, name: str) -> models.CatalogoMarca:
+    label = _clean(name)
+    key = normalize_lookup(label)
+    if not key:
+        raise HTTPException(status_code=400, detail="Falta la marca")
+    row = db.query(models.CatalogoMarca).filter(models.CatalogoMarca.name_key == key).first()
+    if row:
+        return row
+    row = models.CatalogoMarca(name=label, name_key=key, created_at=datetime.utcnow())
+    db.add(row)
+    db.flush()
+    return row
+
+
+def _ensure_tipo(db, name: str) -> models.CatalogoTipo:
+    label = _clean(name) or "Taladro"
+    key = normalize_lookup(label)
+    row = db.query(models.CatalogoTipo).filter(models.CatalogoTipo.name_key == key).first()
+    if row:
+        return row
+    last = db.query(models.CatalogoTipo).order_by(models.CatalogoTipo.sort_order.desc()).first()
+    row = models.CatalogoTipo(name=label, name_key=key, sort_order=(last.sort_order + 1) if last else 1)
+    db.add(row)
+    db.flush()
+    return row
+
+
+def _ensure_modelo(db, marca_id: int, tipo_id: int, name: str) -> models.CatalogoModelo:
+    label = _clean(name)
+    key = normalize_lookup(label)
+    if not key:
+        raise HTTPException(status_code=400, detail="Falta el nombre de la plataforma")
+    row = (
+        db.query(models.CatalogoModelo)
+        .filter(models.CatalogoModelo.marca_id == marca_id, models.CatalogoModelo.name_key == key)
+        .first()
+    )
+    if row:
+        return row
+    row = models.CatalogoModelo(
+        marca_id=marca_id,
+        tipo_id=tipo_id,
+        name=label,
+        name_key=key,
+        created_at=datetime.utcnow(),
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
+def _ensure_variante_bom(db, modelo_id: int, item: BomVarianteBody, potencia: Optional[str], observaciones: Optional[str]):
+    codigo = _clean(item.codigo_fabricante) or _clean(item.denominacion)
+    denom = _clean(item.denominacion) or codigo
+    key = part_code_key(codigo) if codigo else None
+    row = None
+    if key:
+        row = db.query(models.CatalogoVariante).filter(models.CatalogoVariante.codigo_key == key).first()
+    if not row and denom:
+        row = (
+            db.query(models.CatalogoVariante)
+            .filter(
+                models.CatalogoVariante.modelo_id == modelo_id,
+                models.CatalogoVariante.denominacion == denom,
+            )
+            .first()
+        )
+    notes = []
+    if _clean(item.sku):
+        notes.append(f"SKU {_clean(item.sku)}")
+    if _clean(observaciones):
+        notes.append(_clean(observaciones))
+    if row:
+        return row, False
+    body = VarianteBody(
+        modelo_id=modelo_id,
+        codigo_fabricante=codigo or None,
+        denominacion=denom or None,
+        potencia=_clean(item.potencia) or _clean(potencia) or None,
+        tension=_clean(item.tension) or None,
+        observaciones=" · ".join(notes) or None,
+    )
+    fields = _variante_fields(db, body)
+    row = models.CatalogoVariante(**fields, created_at=datetime.utcnow())
+    db.add(row)
+    db.flush()
+    return row, True
+
+
+def _guess_tipo_pieza(name: str, explicit: Optional[str]) -> str:
+    if _clean(explicit):
+        return normalize_lookup(explicit)
+    text = normalize_lookup(name)
+    for key in ("inducido", "rotor", "estator", "campo", "rodamiento", "interruptor", "switch", "carbon"):
+        if key in text:
+            if key in ("rotor",):
+                return "inducido"
+            if key == "campo":
+                return "estator"
+            if key == "switch":
+                return "interruptor"
+            return key
+    return "otro"
 
 
 @router.put("/components/{componente_id}")
@@ -1490,30 +1671,132 @@ def crear_aplicacion(body: AplicacionBody, db: db_dependency, current_user: Anno
     _one(db, models.CatalogoVariante, body.variante_id, "Esa variante no está")
     if body.cantidad < 1:
         raise HTTPException(status_code=400, detail="La cantidad tiene que ser al menos uno")
-    posicion = _clean(body.posicion)
-    taken = (
-        db.query(models.CatalogoAplicacion)
-        .filter(
-            models.CatalogoAplicacion.componente_id == body.componente_id,
-            models.CatalogoAplicacion.variante_id == body.variante_id,
-            models.CatalogoAplicacion.posicion == (posicion or None),
-        )
-        .first()
-    )
-    if taken:
+    row, created = _ensure_aplicacion(db, body.componente_id, body.variante_id, body.posicion, body.cantidad)
+    if not created:
         raise HTTPException(status_code=400, detail="Esa pieza ya está en esta variante")
-    row = models.CatalogoAplicacion(
-        componente_id=body.componente_id,
-        variante_id=body.variante_id,
-        posicion=posicion or None,
-        cantidad=body.cantidad,
-    )
-    db.add(row)
-    db.flush()
-    _audit(db, current_user, "catalogo_aplicacion", row.id, "alta", posicion or str(body.componente_id))
+    _audit(db, current_user, "catalogo_aplicacion", row.id, "alta", _clean(body.posicion) or str(body.componente_id))
     db.commit()
     db.refresh(row)
     return {"id": row.id, "posicion": row.posicion or "", "cantidad": row.cantidad}
+
+
+@router.post("/applications/bulk")
+def crear_aplicaciones_bulk(
+    body: AplicacionBulkBody,
+    db: db_dependency,
+    current_user: Annotated[dict, Depends(get_current_user)],
+):
+    require_admin(current_user)
+    _one(db, models.CatalogoComponente, body.componente_id, "Esa pieza no está")
+    if not body.variante_ids:
+        raise HTTPException(status_code=400, detail="Indicá al menos una variante")
+    if body.cantidad < 1:
+        raise HTTPException(status_code=400, detail="La cantidad tiene que ser al menos uno")
+    created = []
+    skipped = []
+    for variante_id in body.variante_ids:
+        _one(db, models.CatalogoVariante, variante_id, "Esa variante no está")
+        row, was_new = _ensure_aplicacion(db, body.componente_id, variante_id, body.posicion, body.cantidad)
+        if was_new:
+            created.append({"id": row.id, "variante_id": variante_id})
+            _audit(db, current_user, "catalogo_aplicacion", row.id, "alta", _clean(body.posicion) or str(body.componente_id))
+        else:
+            skipped.append(variante_id)
+    db.commit()
+    return {"created": created, "skipped": skipped, "parte": _parte_publica(db, body.componente_id)}
+
+
+@router.post("/import/bom")
+def importar_bom(body: BomImportBody, db: db_dependency, current_user: Annotated[dict, Depends(get_current_user)]):
+    require_admin(current_user)
+    if not body.variantes and not body.filas:
+        raise HTTPException(status_code=400, detail="Faltan variantes o filas de componentes")
+    brand = _ensure_marca(db, body.marca)
+    tipo = _ensure_tipo(db, body.tipo or "Taladro")
+    modelo = _ensure_modelo(db, brand.id, tipo.id, body.plataforma)
+    _audit(db, current_user, "catalogo_modelo", modelo.id, "alta", modelo.name)
+
+    variant_map: dict[str, models.CatalogoVariante] = {}
+    created_variants = []
+    for item in body.variantes:
+        row, was_new = _ensure_variante_bom(db, modelo.id, item, body.potencia_plataforma, body.observaciones)
+        labels = [
+            _clean(item.codigo_fabricante),
+            _clean(item.denominacion),
+            _clean(row.codigo_fabricante),
+            _clean(row.denominacion),
+        ]
+        for label in labels:
+            if label:
+                variant_map[normalize_lookup(label)] = row
+                variant_map[part_code_key(label)] = row
+        if was_new:
+            created_variants.append(row.id)
+            _audit(db, current_user, "catalogo_variante", row.id, "alta", row.codigo_fabricante or row.denominacion or str(row.id))
+
+    if not variant_map and body.filas:
+        raise HTTPException(status_code=400, detail="Cargá las variantes de la plataforma antes de los componentes")
+
+    all_variants = list({row.id: row for row in variant_map.values()}.values())
+    components_out = []
+    apps_created = 0
+    for fila in body.filas:
+        name = _clean(fila.componente)
+        if not name:
+            continue
+        tipo_pieza = _guess_tipo_pieza(name, fila.tipo_pieza)
+        funcion = _clean(fila.funcion) or f"Repuesto de {name}"
+        comp_body = ComponenteBody(
+            name=name,
+            funcion=funcion,
+            tipo_pieza=tipo_pieza,
+            codigo_original=_clean(fila.codigo_original) or None,
+        )
+        component, created = _find_or_create_componente(db, comp_body)
+        if created:
+            _audit(db, current_user, "catalogo_componente", component.id, "alta", component.name)
+
+        targets = []
+        for label in fila.modelos_compatibles or []:
+            key = normalize_lookup(label)
+            code = part_code_key(label)
+            found = variant_map.get(key) or variant_map.get(code)
+            if found:
+                targets.append(found)
+        if not targets:
+            targets = all_variants
+        for variante in targets:
+            _, was_new = _ensure_aplicacion(db, component.id, variante.id, fila.posicion, fila.cantidad)
+            if was_new:
+                apps_created += 1
+                _audit(db, current_user, "catalogo_aplicacion", component.id, "alta", f"{name} → {variante.codigo_fabricante or variante.id}")
+        components_out.append({
+            "id": component.id,
+            "name": component.name,
+            "codigo_original": component.codigo_original or "",
+            "created": created,
+            "variantes": [row.id for row in targets],
+        })
+
+    db.commit()
+    bom = []
+    for variante in (
+        db.query(models.CatalogoVariante)
+        .filter(models.CatalogoVariante.modelo_id == modelo.id)
+        .order_by(models.CatalogoVariante.id.asc())
+        .all()
+    ):
+        for app in _aplicaciones(db, variante.id):
+            bom.append({**app, "variante_id": variante.id, "codigo_fabricante": variante.codigo_fabricante or ""})
+    return {
+        "marca": {"id": brand.id, "name": brand.name},
+        "tipo": {"id": tipo.id, "name": tipo.name},
+        "modelo": _modelo_public(db, modelo),
+        "variantes_creadas": created_variants,
+        "componentes": components_out,
+        "aplicaciones_creadas": apps_created,
+        "bom": bom,
+    }
 
 
 @router.delete("/applications/{aplicacion_id}")

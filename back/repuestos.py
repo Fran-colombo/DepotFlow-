@@ -63,6 +63,7 @@ def save_salvaged(db: Session, unit: models.ItemUnit, reason: str, model: str, r
             name=name,
             part_number=part,
             quantity=quantity,
+            marca=_field(raw, "marca") or None,
             source_unit_id=unit.id,
             source_code=source_code,
             source_model=(model or "").strip() or None,
@@ -84,6 +85,7 @@ def spare_public(spare: models.Repuesto) -> dict:
         "name": spare.name,
         "part_number": spare.part_number or "",
         "quantity": int(spare.quantity or 1),
+        "marca": spare.marca or "",
         "source_code": spare.source_code or "",
         "source_model": spare.source_model or "",
         "reason": spare.reason or "",
@@ -269,6 +271,7 @@ def list_repuestos(
         if text or code:
             blob = " ".join([
                 normalize_lookup(spare.name),
+                normalize_lookup(spare.marca),
                 normalize_lookup(spare.source_model),
                 normalize_lookup(spare.source_code),
                 normalize_lookup(spare.reason),
@@ -304,6 +307,7 @@ class RepuestoCreateBody(BaseModel):
     name: str = ""
     part_number: Optional[str] = None
     quantity: Optional[int] = 1
+    marca: Optional[str] = None
     modelos: list[str] = []
     observation: Optional[str] = None
     place: Optional[str] = None
@@ -316,6 +320,7 @@ class RepuestoUpdateBody(BaseModel):
     name: Optional[str] = None
     part_number: Optional[str] = None
     quantity: Optional[int] = None
+    marca: Optional[str] = None
     modelos: Optional[list[str]] = None
     observation: Optional[str] = None
     place: Optional[str] = None
@@ -340,6 +345,7 @@ def create_repuesto(
         name=name,
         part_number=(body.part_number or "").strip() or None,
         quantity=quantity,
+        marca=(body.marca or "").strip() or None,
         source_code=(body.source_code or "").strip() or None,
         source_model=(body.source_model or "").strip() or None,
         reason=(body.reason or "").strip() or None,
@@ -378,6 +384,8 @@ def update_repuesto(
         except (TypeError, ValueError):
             quantity = 1
         spare.quantity = quantity if quantity >= 1 else 1
+    if "marca" in data:
+        spare.marca = (data["marca"] or "").strip() or None
     if "source_code" in data:
         spare.source_code = (data["source_code"] or "").strip() or None
     if "source_model" in data:

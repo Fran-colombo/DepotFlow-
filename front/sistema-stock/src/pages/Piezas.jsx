@@ -31,6 +31,7 @@ const blankSpare = () => ({
   name: "",
   part_number: "",
   quantity: "1",
+  marca: "",
   modelos: "",
   observation: "",
   place: "",
@@ -38,25 +39,58 @@ const blankSpare = () => ({
   source_model: "",
 });
 
+const entraEnLabel = (marca, modelos) => {
+  const list = Array.isArray(modelos) ? modelos.filter(Boolean) : [];
+  const brand = (marca || "").trim();
+  if (!list.length) return "Entra en: no se anotó ningún modelo";
+  if (brand) return `Entra en ${brand}: ${list.join(", ")}`;
+  return `Entra en: ${list.join(", ")}`;
+};
+
+const modelosText = (modelos) => (Array.isArray(modelos) ? modelos.join(", ") : "");
+
 const RepuestoCard = ({ row, usingId, onUsed, onSaved }) => {
+  const [name, setName] = useState(row.name || "");
+  const [partNumber, setPartNumber] = useState(row.part_number || "");
+  const [marca, setMarca] = useState(row.marca || "");
+  const [modelos, setModelos] = useState(modelosText(row.modelos));
   const [place, setPlace] = useState(row.place || "");
   const [observation, setObservation] = useState(row.observation || "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    setName(row.name || "");
+    setPartNumber(row.part_number || "");
+    setMarca(row.marca || "");
+    setModelos(modelosText(row.modelos));
     setPlace(row.place || "");
     setObservation(row.observation || "");
-  }, [row.id, row.place, row.observation]);
+  }, [row.id, row.name, row.part_number, row.marca, row.modelos, row.place, row.observation]);
 
-  const dirty = place.trim() !== (row.place || "") || observation.trim() !== (row.observation || "");
+  const parsedModelos = modelos.split(",").map((entry) => entry.trim()).filter(Boolean);
+  const dirty =
+    name.trim() !== (row.name || "") ||
+    partNumber.trim() !== (row.part_number || "") ||
+    marca.trim() !== (row.marca || "") ||
+    place.trim() !== (row.place || "") ||
+    observation.trim() !== (row.observation || "") ||
+    parsedModelos.join("|") !== (Array.isArray(row.modelos) ? row.modelos.join("|") : "");
 
   const save = async () => {
     if (saving) return;
+    if (!name.trim()) {
+      setError("El repuesto necesita un nombre");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
       const saved = await updateRepuesto(row.id, {
+        name: name.trim(),
+        part_number: partNumber.trim(),
+        marca: marca.trim(),
+        modelos: parsedModelos,
         place: place.trim(),
         observation: observation.trim(),
       });
@@ -71,22 +105,50 @@ const RepuestoCard = ({ row, usingId, onUsed, onSaved }) => {
   return (
     <div className="col-12 col-md-6 col-xl-4">
       <div className="border rounded p-3 h-100">
-        <div className="d-flex justify-content-between gap-2">
+        <div className="d-flex justify-content-between gap-2 mb-1">
           <div className="fw-semibold">{row.name}</div>
           <span className={`badge ${row.status === "disponible" ? "text-bg-success" : "text-bg-secondary"}`}>
             {row.status === "disponible" ? "Disponible" : "Usado"}
           </span>
         </div>
-        {row.part_number && <div className="small">Código {row.part_number}</div>}
         {row.quantity > 1 && <div className="small">Cantidad {row.quantity}</div>}
         <div className="small mt-1">
           Salió de {row.source_code || "una máquina"}
           {row.source_model ? ` (${row.source_model})` : ""}
         </div>
         {row.reason && <div className="small">Se tiró porque {row.reason}</div>}
-        <div className="small">
-          Entra en: {Array.isArray(row.modelos) && row.modelos.length ? row.modelos.join(", ") : "no se anotó ningún modelo"}
-        </div>
+        <div className="small mb-2">{entraEnLabel(row.marca, row.modelos)}</div>
+        <label className="form-label small mb-1" htmlFor={`spare-name-${row.id}`}>Qué es</label>
+        <input
+          id={`spare-name-${row.id}`}
+          className="form-control form-control-sm"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <label className="form-label small mb-1 mt-2" htmlFor={`spare-code-${row.id}`}>Código</label>
+        <input
+          id={`spare-code-${row.id}`}
+          className="form-control form-control-sm"
+          value={partNumber}
+          onChange={(e) => setPartNumber(e.target.value)}
+        />
+        <label className="form-label small mb-1 mt-2" htmlFor={`spare-marca-${row.id}`}>Marca</label>
+        <input
+          id={`spare-marca-${row.id}`}
+          className="form-control form-control-sm"
+          value={marca}
+          placeholder="Skil, Bosch, DeWalt…"
+          onChange={(e) => setMarca(e.target.value)}
+        />
+        <label className="form-label small mb-1 mt-2" htmlFor={`spare-models-${row.id}`}>Entra en (modelos)</label>
+        <input
+          id={`spare-models-${row.id}`}
+          className="form-control form-control-sm"
+          value={modelos}
+          placeholder="6055, 6060, 6460"
+          onChange={(e) => setModelos(e.target.value)}
+        />
+        <div className="small text-secondary mt-1">{entraEnLabel(marca, parsedModelos)}</div>
         <label className="form-label small mb-1 mt-2" htmlFor={`spare-place-${row.id}`}>Dónde está</label>
         <input
           id={`spare-place-${row.id}`}
@@ -142,6 +204,12 @@ const RepuestosPanel = () => {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState(blankSpare);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = setTimeout(() => setNotice(""), 3500);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   useEffect(() => {
     let cancelled = false;
@@ -200,6 +268,7 @@ const RepuestosPanel = () => {
         name: draft.name.trim(),
         part_number: draft.part_number.trim(),
         quantity: parseInt(draft.quantity, 10) > 0 ? parseInt(draft.quantity, 10) : 1,
+        marca: draft.marca.trim(),
         modelos: draft.modelos.split(",").map((entry) => entry.trim()).filter(Boolean),
         observation: draft.observation.trim(),
         place: draft.place.trim(),
@@ -282,15 +351,31 @@ const RepuestosPanel = () => {
                       onChange={(e) => setField("quantity", e.target.value)}
                     />
                   </div>
-                  <div className="col-12">
+                  <div className="col-12 col-md-4">
+                    <label className="form-label" htmlFor="new-spare-marca">Marca</label>
+                    <input
+                      id="new-spare-marca"
+                      className="form-control"
+                      placeholder="Skil, Bosch, DeWalt…"
+                      value={draft.marca}
+                      onChange={(e) => setField("marca", e.target.value)}
+                    />
+                  </div>
+                  <div className="col-12 col-md-8">
                     <label className="form-label" htmlFor="new-spare-models">En qué modelos entra</label>
                     <input
                       id="new-spare-models"
                       className="form-control"
-                      placeholder="Separados por coma. Por ejemplo Skil 6460, Skil 6070"
+                      placeholder="Separados por coma. Por ejemplo 6055, 6060, 6460"
                       value={draft.modelos}
                       onChange={(e) => setField("modelos", e.target.value)}
                     />
+                    <div className="form-text">
+                      {entraEnLabel(
+                        draft.marca,
+                        draft.modelos.split(",").map((entry) => entry.trim()).filter(Boolean),
+                      )}
+                    </div>
                   </div>
                   <div className="col-12 col-md-6">
                     <label className="form-label" htmlFor="new-spare-from">Salió de</label>
@@ -411,6 +496,7 @@ const Piezas = () => {
   const [broken, setBroken] = useState(false);
   const [withoutImage, setWithoutImage] = useState(false);
   const [unlabeled, setUnlabeled] = useState(false);
+  const [identityPending, setIdentityPending] = useState(false);
   const [situation, setSituation] = useState("");
   const [obra, setObra] = useState("");
   const [category, setCategory] = useState("");
@@ -436,8 +522,8 @@ const Piezas = () => {
   const [retireError, setRetireError] = useState("");
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ totalPages: 1, totalRecords: 0 });
-  const filters = { broken, withoutImage, unlabeled, situation, obra, category, shedId, family: tab === "repuestos" ? "" : family };
-  const filtering = Boolean(query.trim() || broken || withoutImage || unlabeled || situation || obra || category || shedId);
+  const filters = { broken, withoutImage, unlabeled, identityPending, situation, obra, category, shedId, family: tab === "repuestos" ? "" : family };
+  const filtering = Boolean(query.trim() || broken || withoutImage || unlabeled || identityPending || situation || obra || category || shedId);
   const visibleCategories = categories.filter((row) => (
     tab === "productos" ? Boolean(row.is_consumable) : !row.is_consumable
   ));
@@ -586,14 +672,14 @@ const Piezas = () => {
 
   useEffect(() => {
     setPage(1);
-  }, [query, broken, withoutImage, unlabeled, situation, obra, category, shedId, tab]);
+  }, [query, broken, withoutImage, unlabeled, identityPending, situation, obra, category, shedId, tab]);
 
   useEffect(() => {
     if (tab === "repuestos") return undefined;
     let cancelled = false;
     const timer = setTimeout(() => {
       setLoading(true);
-      searchPieces(query, { broken, withoutImage, unlabeled, situation, obra, category, shedId, family }, page, 20)
+      searchPieces(query, { broken, withoutImage, unlabeled, identityPending, situation, obra, category, shedId, family }, page, 20)
         .then((res) => {
           if (!cancelled) {
             setPieces(Array.isArray(res?.data) ? res.data : []);
@@ -617,7 +703,7 @@ const Piezas = () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, broken, withoutImage, unlabeled, situation, obra, category, shedId, family, revision, page, tab]);
+  }, [query, broken, withoutImage, unlabeled, identityPending, situation, obra, category, shedId, family, revision, page, tab]);
 
   const openTab = (next) => {
     const params = new URLSearchParams(searchParams);
@@ -809,6 +895,19 @@ const Piezas = () => {
             />
             <label className="form-check-label" htmlFor="pieces-unlabeled">Sin etiquetar</label>
           </div>
+          <div className="form-check mb-0">
+            <input
+              className="form-check-input"
+              type="checkbox"
+              id="pieces-identity-pending"
+              checked={identityPending}
+              onChange={(e) => {
+                clearError();
+                setIdentityPending(e.target.checked);
+              }}
+            />
+            <label className="form-check-label" htmlFor="pieces-identity-pending">Identidad pendiente</label>
+          </div>
           <button
             type="button"
             className="btn btn-outline-primary btn-sm"
@@ -947,6 +1046,9 @@ const Piezas = () => {
                     )}
                     {piece.is_broken && <div className="small text-danger">Rota</div>}
                     {!quantityOnly && !piece.labeled && <div className="small">Sin etiqueta</div>}
+                    {!quantityOnly && piece.identity_pending && (
+                      <div className="small text-warning-emphasis">Identidad pendiente</div>
+                    )}
                     <div className="app-muted small">{piece.place}</div>
                     {!quantityOnly && piece.item_name && (
                       <div className="app-muted small">{piece.item_name}</div>

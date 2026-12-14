@@ -6,6 +6,11 @@ import re
 from item_categories import category_is_consumable, category_is_repairable, normalize_lookup
 from item_service import ItemServiceError
 
+IDENTITY_IDENTIFICADA = "identificada"
+IDENTITY_SIN_IDENTIFICAR = "sin_identificar"
+IDENTITY_STATUSES = {IDENTITY_IDENTIFICADA, IDENTITY_SIN_IDENTIFICAR}
+CLUE_KEYS = {"tipo_aparente", "medidas", "pistas"}
+
 
 def pide_ficha(db, category_name: str) -> bool:
     if category_is_consumable(db, category_name or ""):
@@ -44,19 +49,70 @@ def leer_extras(raw) -> list:
     return extras_limpios(data)
 
 
-def exigir_identidad(db, item, marca, codigo) -> None:
+def normalize_identity_status(value, marca="", codigo="") -> str:
+    status = str(value or "").strip().lower()
+    if status in IDENTITY_STATUSES:
+        return status
+    if str(marca or "").strip() and str(codigo or "").strip():
+        return IDENTITY_IDENTIFICADA
+    return IDENTITY_IDENTIFICADA
+
+
+def has_identity_clues(extras) -> bool:
+    rows = extras_limpios(extras)
+    for row in rows:
+        if normalize_lookup(row["etiqueta"]) in CLUE_KEYS and row["valor"]:
+            return True
+    return False
+
+
+def clue_map(extras) -> dict:
+    out = {"tipo_aparente": "", "medidas": "", "pistas": ""}
+    for row in extras_limpios(extras):
+        key = normalize_lookup(row["etiqueta"])
+        if key in out and not out[key]:
+            out[key] = row["valor"]
+    return out
+
+
+def identity_pending(unit) -> bool:
+    status = str(getattr(unit, "identity_status", None) or "").strip().lower()
+    if status == IDENTITY_SIN_IDENTIFICAR:
+        return True
+    if status == IDENTITY_IDENTIFICADA:
+        return False
+    marca = str(getattr(unit, "marca", None) or "").strip()
+    codigo = str(getattr(unit, "codigo_fabricante", None) or "").strip()
+    return not (marca and codigo)
+
+
+def exigir_identidad(db, item, marca, codigo, identity_status=None, extras=None) -> None:
     if not item.track_units or item.inner_quantity:
         return
     if not pide_ficha(db, item.category):
+        return
+    status = normalize_identity_status(identity_status, marca, codigo)
+    if status == IDENTITY_SIN_IDENTIFICAR:
+        if not has_identity_clues(extras):
+            raise ItemServiceError(
+                "Si la etiqueta no se lee, anotá al menos el tipo aparente, las medidas o una pista"
+            )
         return
     if not str(marca or "").strip() or not str(codigo or "").strip():
         raise ItemServiceError("Cada pieza necesita el nombre, la marca y el código del fabricante")
 
 
-def guardar_identidad(unit, marca, codigo, extras) -> None:
-    unit.marca = str(marca or "").strip() or None
-    unit.codigo_fabricante = str(codigo or "").strip() or None
+def guardar_identidad(unit, marca, codigo, extras, identity_status=None) -> None:
     clean = extras_limpios(extras)
+    status = normalize_identity_status(identity_status, marca, codigo)
+    if status == IDENTITY_SIN_IDENTIFICAR:
+        unit.identity_status = IDENTITY_SIN_IDENTIFICAR
+        unit.marca = str(marca or "").strip() or None
+        unit.codigo_fabricante = str(codigo or "").strip() or None
+    else:
+        unit.identity_status = IDENTITY_IDENTIFICADA
+        unit.marca = str(marca or "").strip() or None
+        unit.codigo_fabricante = str(codigo or "").strip() or None
     unit.datos_extra = json.dumps(clean, ensure_ascii=False) if clean else None
 
 
@@ -83,7 +139,7 @@ _RUIDO = {
 
 
 def pista_en_texto(*partes) -> dict:
-    """Lee marca y código si están escritos en el nombre. No inventa datos."""
+    """Lee marca y código si van escritos en el nombre. No inventa datos."""
     vacia = {"marca": "", "modelo": "", "codigo": "", "texto": ""}
     textos = [str(parte or "").strip() for parte in partes if str(parte or "").strip()]
     original = " ".join(textos)

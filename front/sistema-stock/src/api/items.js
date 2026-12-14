@@ -568,6 +568,7 @@ function pieceParams(q, options) {
   if (options.broken) params.set("broken", "true");
   if (options.withoutImage) params.set("without_image", "true");
   if (options.unlabeled) params.set("unlabeled", "true");
+  if (options.identityPending) params.set("identity_pending", "true");
   if (options.situation) params.set("situation", options.situation);
   if (options.obra) params.set("obra", options.obra);
   if (options.category) params.set("category", options.category);

@@ -73,6 +73,22 @@ export function getDespiece(unitId) {
   return apiFetch(`/tecnica/unidades/${unitId}/despiece`);
 }
 
+export function sugerirIdentidad(data) {
+  return apiFetch("/tecnica/sugerir-identidad", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data || {}),
+  });
+}
+
+export function aplicarIdentidad(unitId, data) {
+  return apiFetch(`/tecnica/unidades/${unitId}/aplicar-identidad`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data || {}),
+  });
+}
+
 export function createComponente(modeloId, data) {
   return apiFetch(`/tecnica/modelos/${modeloId}/componentes`, {
     method: "POST",

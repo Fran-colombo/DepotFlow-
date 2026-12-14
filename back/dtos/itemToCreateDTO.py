@@ -37,6 +37,7 @@ class PieceNameDTO(BaseModel):
     quantity: Optional[int] = None
     marca: Optional[str] = None
     codigo_fabricante: Optional[str] = None
+    identity_status: Optional[str] = None
     extras: Optional[List[ExtraDatoDTO]] = None
 
 
@@ -50,6 +51,7 @@ class UnitRenameDTO(BaseModel):
     name: str
     marca: Optional[str] = None
     codigo_fabricante: Optional[str] = None
+    identity_status: Optional[str] = None
     extras: Optional[List[ExtraDatoDTO]] = None
 
 

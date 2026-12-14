@@ -104,6 +104,26 @@ export function createAplicacion(data) {
   });
 }
 
+export function createAplicacionesBulk(data) {
+  return apiFetch("/api/catalog/applications/bulk", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+
+export function importBom(data) {
+  return apiFetch("/api/catalog/import/bom", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  });
+}
+
+export function getComponentesModelo(modeloId) {
+  return apiFetch(`/api/catalog/machines/${modeloId}/components`);
+}
+
 export function deleteAplicacion(id) {
   return apiFetch(`/api/catalog/applications/${id}`, { method: "DELETE" });
 }
