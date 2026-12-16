@@ -40,6 +40,7 @@ import TrasladoModal from "./TrasladoModal";
 import NoVolvioModal from "./NoVolvioModal";
 import ActionMenu from "./ActionMenu";
 import SwitchShedModal from "./SwitchShedModal";
+import UpdateItemModal from "./UpdateItem";
 import { todayKey } from "./ViajeModal";
 import { getSheds } from "../api/sheds";
 import { printLabels } from "./printLabels";
@@ -598,7 +599,7 @@ const PieceCard = ({
     return (b.id || 0) - (a.id || 0);
   });
   const visibleNotes = orderedNotes.slice(0, shownNotes);
-  const canEditQty = isAdmin && inner && unit.status !== "consumida" && (place === "depot" || (unit.quantity || 0) === 0);
+  const canEditQty = isAdmin && inner && (unit.status === "consumida" || place === "depot" || (unit.quantity || 0) === 0);
   const consumable = Boolean(item.is_consumable);
   const repairablePiece = Boolean(item.is_repairable);
   const canDiscard = Boolean(unit.is_broken) || unit.status === "fuera_de_servicio" || place === "repair" || (consumable && place === "depot");
@@ -1310,6 +1311,8 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
   const [repairOutcome, setRepairOutcome] = useState("");
   const [repairAuthorized, setRepairAuthorized] = useState("");
   const [qtyUnit, setQtyUnit] = useState(null);
+  const [qtyOccurredAt, setQtyOccurredAt] = useState(() => todayKey());
+  const [stockModalOpen, setStockModalOpen] = useState(false);
   const [qtyValue, setQtyValue] = useState("");
   const [qtyError, setQtyError] = useState("");
   const [qtyStockEntry, setQtyStockEntry] = useState("ingreso");
@@ -1470,6 +1473,8 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
     setError("");
     setActionUnit(null);
     setQtyUnit(null);
+    setStockModalOpen(false);
+    setQtyOccurredAt(todayKey());
     setMoveUnit(null);
     setDiscardPiece(null);
     getObras()
@@ -1659,6 +1664,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
     setPopupPlace(fromRepair ? REPAIR_PLACE : (obra?.place || lastRetiroPlace(unit)));
     setPopupPerson("");
     setPopupNote("");
+    setPopupOccurredAt(todayKey());
     setPopupError("");
     setPopupAmount(1);
     setActionUnit({ unit, kind: "return" });
@@ -1783,6 +1789,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
         place: popupPlace.trim(),
         personWhoReturned: popupPerson.trim(),
         codes: [unit.code],
+        occurredAt: popupOccurredAt || todayKey(),
         ...(popupNote.trim() ? { note: popupNote.trim() } : {}),
         ...(returnFromRepair ? {
           fixed: repairFixed === "yes",
@@ -2152,6 +2159,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                       setQtyStockEntry("ingreso");
                       setQtyEntryNote("");
                       setQtyEntryPerson("");
+                      setQtyOccurredAt(todayKey());
                       setQtyUnit(next);
                     }}
                     returning={busy}
@@ -2162,6 +2170,20 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
             );
           });
         })()
+      )}
+      {isAdmin && innerQuantity && (
+        <div className="mt-2">
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-primary"
+            onClick={() => setStockModalOpen(true)}
+          >
+            Actualizar stock
+          </button>
+          <div className="form-text">
+            Para cargar o reactivar códigos (también si están usados).
+          </div>
+        </div>
       )}
     </section>
     );
@@ -2898,6 +2920,9 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                     stock_entry: qtyStockEntry || "ingreso",
                     entry_note: qtyEntryNote || undefined,
                     entry_person: qtyEntryPerson || undefined,
+                    ...((qtyStockEntry || "ingreso") === "ingreso"
+                      ? { occurredAt: qtyOccurredAt || todayKey() }
+                      : {}),
                   });
                   setQtyUnit(null);
                   await reload();
@@ -2917,7 +2942,12 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                 value={qtyValue}
                 onChange={(e) => setQtyValue(e.target.value)}
               />
-              <div className="form-text mb-3">Cambia lo que hay en depósito. No crea otro código.</div>
+              <div className="form-text mb-3">
+                Cambia lo que hay en depósito. No crea otro código.
+                {qtyUnit?.status === "consumida"
+                  ? " Si estaba Usado, al poner cantidad vuelve al depósito con el mismo código."
+                  : ""}
+              </div>
               <div className="mb-3">
                 <label className="form-label fw-bold">Tipo de carga</label>
                 <select
@@ -2935,6 +2965,18 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
               </div>
               {qtyStockEntry === "ingreso" && (
                 <>
+                  <div className="mb-3">
+                    <label className="form-label">Día del ingreso</label>
+                    <input
+                      type="date"
+                      className="form-control"
+                      value={qtyOccurredAt || todayKey()}
+                      max={todayKey()}
+                      disabled={busy}
+                      onChange={(e) => setQtyOccurredAt(e.target.value || todayKey())}
+                    />
+                    <div className="form-text">Por defecto es hoy. Si entraron ayer, cambiá el día.</div>
+                  </div>
                   <div className="mb-3">
                     <label className="form-label">Quién lo trajo (opcional)</label>
                     <PersonPicker
@@ -3245,7 +3287,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                 </label>
                 <PersonPicker value={popupPerson} onChange={setPopupPerson} disabled={busy} />
               </div>
-              {actionUnit.kind === "retire" && (
+              {(actionUnit.kind === "retire" || actionUnit.kind === "return") && (
                 <div className="mb-3">
                   <label className="form-label">Día</label>
                   <input
@@ -3256,7 +3298,11 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                     disabled={busy}
                     onChange={(e) => setPopupOccurredAt(e.target.value || todayKey())}
                   />
-                  <div className="form-text">Por defecto es hoy. Si el retiro fue ayer, cambiá el día.</div>
+                  <div className="form-text">
+                    {actionUnit.kind === "return"
+                      ? "Por defecto es hoy. Si la devolución fue ayer, cambiá el día."
+                      : "Por defecto es hoy. Si el retiro fue ayer, cambiá el día."}
+                  </div>
                 </div>
               )}
               <div className="mb-3">
@@ -3429,6 +3475,18 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
         }}
         onFinished={(result) => {
           if (result?.type === "success") setFeedback(result);
+        }}
+      />
+    )}
+    {stockModalOpen && item?.id && (
+      <UpdateItemModal
+        isOpen={stockModalOpen}
+        mode="update"
+        itemId={item.id}
+        onClose={() => setStockModalOpen(false)}
+        refreshItems={async () => {
+          await reload();
+          onChanged?.();
         }}
       />
     )}

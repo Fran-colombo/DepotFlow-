@@ -1,4 +1,4 @@
-import { apiFetch } from "./client";
+import { apiBase, apiFetch } from "./client";
 import { formatISO } from "date-fns";
 
 export const getItems = (filters = {}, page = 1, pageSize = 10) => {
@@ -266,7 +266,7 @@ async function downloadExcelBlob(response, fallbackName) {
 
 export async function downloadImportTemplate() {
   const token = localStorage.getItem("authToken");
-  const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+  const base = apiBase();
   const response = await fetch(base + "/items/import/template", {
     method: "GET",
     headers: {
@@ -279,7 +279,7 @@ export async function downloadImportTemplate() {
 
 export async function exportTransferChecklist(items) {
   const token = localStorage.getItem("authToken");
-  const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+  const base = apiBase();
   const payload = Array.isArray(items) && items.length && typeof items[0] === "object"
     ? { items }
     : { item_ids: items };
@@ -297,7 +297,7 @@ export async function exportTransferChecklist(items) {
 
 export async function importItemsUpdateExcel(file) {
   const token = localStorage.getItem("authToken");
-  const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+  const base = apiBase();
   const formData = new FormData();
   formData.append("file", file);
 
@@ -326,14 +326,14 @@ export async function importItemsUpdateExcel(file) {
 
 export function getItemImageUrl(item) {
   if (!item?.has_image) return null;
-  const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+  const base = apiBase();
   const version = encodeURIComponent(item.image_filename || "1");
   return `${base}/items/${item.id}/image?v=${version}`;
 }
 
 export async function uploadItemImage(itemId, file) {
   const token = localStorage.getItem("authToken");
-  const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+  const base = apiBase();
   const formData = new FormData();
   formData.append("file", file);
 
@@ -368,7 +368,7 @@ export async function deleteItemImage(itemId) {
 
 export async function importItemsExcel(file) {
   const token = localStorage.getItem("authToken");
-  const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+  const base = apiBase();
   const formData = new FormData();
   formData.append("file", file);
 
@@ -398,7 +398,7 @@ export async function importItemsExcel(file) {
 export async function generarRemito(historyIds) {
   const token = localStorage.getItem("authToken");
 
-  const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+  const base = apiBase();
   const response = await fetch(base + "/historical/remito", {
     method: "POST",
     headers: {
@@ -579,7 +579,7 @@ function pieceParams(q, options) {
 
 export async function sharePiecesCatalog(ids) {
   const token = localStorage.getItem("authToken");
-  const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+  const base = apiBase();
   const response = await fetch(`${base}/units/catalog`, {
     method: "POST",
     headers: {
@@ -593,7 +593,7 @@ export async function sharePiecesCatalog(ids) {
 
 export async function exportPieces(q = "", options = {}) {
   const token = localStorage.getItem("authToken");
-  const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+  const base = apiBase();
   const params = pieceParams(q, options);
   const response = await fetch(`${base}/units/export?${params.toString()}`, {
     method: "GET",
@@ -677,13 +677,13 @@ export function getPiecePlaces() {
 
 export function getUnitImageUrl(unit) {
   if (!unit?.has_image) return null;
-  const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+  const base = apiBase();
   const version = encodeURIComponent(unit.image_filename || "1");
   return `${base}/units/${unit.id}/image?v=${version}`;
 }
 
 export function unitPhotoUrl(unitId, photo) {
-  const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+  const base = apiBase();
   const version = encodeURIComponent(photo?.filename || photo?.id || "1");
   return `${base}/units/${unitId}/photos/${photo.id}?v=${version}`;
 }
@@ -698,7 +698,7 @@ export function deleteUnitPhoto(unitId, photoId) {
 
 export async function uploadUnitImage(unitId, file) {
   const token = localStorage.getItem("authToken");
-  const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+  const base = apiBase();
   const formData = new FormData();
   formData.append("file", file);
   const response = await fetch(`${base}/units/${unitId}/image`, {

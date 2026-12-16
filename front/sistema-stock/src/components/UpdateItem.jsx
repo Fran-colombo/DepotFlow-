@@ -12,6 +12,7 @@ import { printLabels } from "./printLabels";
 import FeedbackModal from "./FeedbackModal";
 import CodePreview from "./CodePreview";
 import { cleanPrefix, prefixProblem, useCodePreview } from "./pieceCodes";
+import { todayKey } from "./ViajeModal";
 import useAuth from "../hooks/useAuth";
 import NumberInput from "./NumberInput";
 
@@ -82,11 +83,13 @@ const UpdateItemModal = ({
     stock_entry: "ingreso",
     entry_note: "",
     entry_person: "",
+    occurredAt: todayKey(),
   });
   const [createEntry, setCreateEntry] = useState({
     stock_entry: "ingreso",
     entry_note: "",
     entry_person: "",
+    occurredAt: todayKey(),
   });
   const [newPieces, setNewPieces] = useState([]);
   const [existingPieces, setExistingPieces] = useState([]);
@@ -145,11 +148,13 @@ const UpdateItemModal = ({
       stock_entry: "ingreso",
       entry_note: "",
       entry_person: "",
+      occurredAt: todayKey(),
     });
     setCreateEntry({
       stock_entry: "ingreso",
       entry_note: "",
       entry_person: "",
+      occurredAt: todayKey(),
     });
     setNewPieces([]);
     setExistingPieces([]);
@@ -571,12 +576,20 @@ const UpdateItemModal = ({
     }
   };
 
+  const entryMeta = (source) => ({
+    stock_entry: source.stock_entry || "ingreso",
+    entry_note: source.entry_note || undefined,
+    entry_person: source.entry_person || undefined,
+    ...((source.stock_entry || "ingreso") === "ingreso" && source.occurredAt
+      ? { occurredAt: source.occurredAt }
+      : {}),
+  });
+
   const saveContents = async () => {
     if (!selectedUpdateItem?.id) return;
     setError("");
     const contents = [];
     for (const piece of existingPieces) {
-      if (piece.status === "consumida") continue;
       const next = parseInt(piece.quantity, 10);
       if (piece.quantity === "" || Number.isNaN(next) || next < 0) {
         setError("Indicá la cantidad de cada código");
@@ -595,9 +608,7 @@ const UpdateItemModal = ({
         quantity: 0,
         action: "add",
         contents,
-        stock_entry: updateData.stock_entry || "ingreso",
-        entry_note: updateData.entry_note || undefined,
-        entry_person: updateData.entry_person || undefined,
+        ...entryMeta(updateData),
       });
       setSavedQuantities((prev) => {
         const next = { ...prev };
@@ -747,13 +758,7 @@ const UpdateItemModal = ({
           track_units: !formData.quantityOnly,
           inner_quantity: markedInner,
           code_prefix: formData.quantityOnly ? undefined : prefix.trim(),
-          ...(formData.quantityOnly
-            ? {
-                stock_entry: createEntry.stock_entry || "ingreso",
-                entry_note: createEntry.entry_note || undefined,
-                entry_person: createEntry.entry_person || undefined,
-              }
-            : {}),
+          ...(formData.quantityOnly ? entryMeta(createEntry) : {}),
         });
         refreshItems?.();
         if (formData.quantityOnly) {
@@ -775,7 +780,6 @@ const UpdateItemModal = ({
           }
           const contents = [];
           for (const piece of existingPieces) {
-            if (piece.status === "consumida") continue;
             const next = parseInt(piece.quantity, 10);
             if (piece.quantity === "" || Number.isNaN(next) || next < 0) {
               setError("Indicá la cantidad de cada código");
@@ -815,13 +819,7 @@ const UpdateItemModal = ({
             ...(boxes.length ? { piece_names: boxes } : {}),
             ...(contents.length ? { contents } : {}),
             ...(renames.length ? { renames } : {}),
-            ...((boxes.length || contents.length)
-              ? {
-                  stock_entry: updateData.stock_entry || "ingreso",
-                  entry_note: updateData.entry_note || undefined,
-                  entry_person: updateData.entry_person || undefined,
-                }
-              : {}),
+            ...((boxes.length || contents.length) ? entryMeta(updateData) : {}),
           });
           refreshItems?.();
           setStockRevision((value) => value + 1);
@@ -866,9 +864,7 @@ const UpdateItemModal = ({
               ...(fichaActual ? identidadPayload(piece) : {}),
             })),
             ...(renames.length ? { renames } : {}),
-            stock_entry: updateData.stock_entry || "ingreso",
-            entry_note: updateData.entry_note || undefined,
-            entry_person: updateData.entry_person || undefined,
+            ...entryMeta(updateData),
           });
           refreshItems?.();
           setCreatedLabels({
@@ -893,13 +889,7 @@ const UpdateItemModal = ({
           ...(updateTracksUnits && typedCodes.length ? { codes: typedCodes } : {}),
           ...(renames.length ? { renames } : {}),
           ...(askStockZone || updateData.zone_id ? { zone_id: Number(updateData.zone_id) } : {}),
-          ...(action === "add"
-            ? {
-                stock_entry: updateData.stock_entry || "ingreso",
-                entry_note: updateData.entry_note || undefined,
-                entry_person: updateData.entry_person || undefined,
-              }
-            : {}),
+          ...(action === "add" ? entryMeta(updateData) : {}),
         });
         refreshItems?.();
         if (updated?.codes?.length && action === "add") {
@@ -1249,6 +1239,20 @@ const UpdateItemModal = ({
                   {createEntry.stock_entry === "ingreso" && (
                     <>
                       <div className="mb-3">
+                        <label className="form-label">Día del ingreso</label>
+                        <input
+                          type="date"
+                          className="form-control"
+                          value={createEntry.occurredAt || todayKey()}
+                          max={todayKey()}
+                          disabled={isLoading}
+                          onChange={(e) =>
+                            setCreateEntry({ ...createEntry, occurredAt: e.target.value || todayKey() })
+                          }
+                        />
+                        <div className="form-text">Por defecto es hoy. Si entraron ayer, cambiá el día.</div>
+                      </div>
+                      <div className="mb-3">
                         <label className="form-label">Quién lo trajo (opcional)</label>
                         <PersonPicker
                           value={createEntry.entry_person}
@@ -1580,7 +1584,7 @@ const UpdateItemModal = ({
                                   className="form-control"
                                   aria-label={`Cantidad de ${piece.code}`}
                                   value={piece.quantity}
-                                  disabled={!isAdmin || piece.status === "consumida"}
+                                  disabled={!isAdmin}
                                   onChange={(e) =>
                                     setExistingPieces((prev) =>
                                       prev.map((row) =>
@@ -1595,6 +1599,7 @@ const UpdateItemModal = ({
                           <div className="form-text mb-2">
                             Escribí la cantidad que queda en depósito. Puede ser cualquier número, no hace falta ir de a 1.
                             {selectedUpdateItem?.unit === "metro" ? " 1 es un metro." : ""}
+                            {" "}Si el código está Usado, ponerle cantidad lo reactiva (vuelve al depósito con ese mismo código).
                           </div>
                           <div className="d-flex gap-2">
                             <button
@@ -1732,6 +1737,20 @@ const UpdateItemModal = ({
                       {(updateData.stock_entry || "ingreso") === "ingreso" && (
                         <>
                           <div className="mb-3">
+                            <label className="form-label">Día del ingreso</label>
+                            <input
+                              type="date"
+                              className="form-control"
+                              value={updateData.occurredAt || todayKey()}
+                              max={todayKey()}
+                              disabled={isLoading}
+                              onChange={(e) =>
+                                setUpdateData({ ...updateData, occurredAt: e.target.value || todayKey() })
+                              }
+                            />
+                            <div className="form-text">Por defecto es hoy. Si entraron ayer, cambiá el día.</div>
+                          </div>
+                          <div className="mb-3">
                             <label className="form-label">Quién lo trajo (opcional)</label>
                             <PersonPicker
                               value={updateData.entry_person || ""}
@@ -1809,6 +1828,20 @@ const UpdateItemModal = ({
                       </div>
                       {(updateData.stock_entry || "ingreso") === "ingreso" && (
                         <>
+                          <div className="mb-3">
+                            <label className="form-label">Día del ingreso</label>
+                            <input
+                              type="date"
+                              className="form-control"
+                              value={updateData.occurredAt || todayKey()}
+                              max={todayKey()}
+                              disabled={isLoading}
+                              onChange={(e) =>
+                                setUpdateData({ ...updateData, occurredAt: e.target.value || todayKey() })
+                              }
+                            />
+                            <div className="form-text">Por defecto es hoy. Si entraron ayer, cambiá el día.</div>
+                          </div>
                           <div className="mb-3">
                             <label className="form-label">Quién lo trajo (opcional)</label>
                             <PersonPicker

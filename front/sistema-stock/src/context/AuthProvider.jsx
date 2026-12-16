@@ -99,15 +99,21 @@ export default function AuthProvider({ children }) {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = (message) => {
     localStorage.removeItem('authToken');
+    if (message) {
+      try {
+        sessionStorage.setItem('authSessionMessage', message);
+      } catch {
+        /* ignore */
+      }
+    }
     setAuthState({
       token: null,
       isAuthenticated: false,
       role: null,
       userId: null,
       email: null,
-      
     });
   };
 
@@ -132,12 +138,12 @@ export default function AuthProvider({ children }) {
       const now = Date.now();
       const active = lastActivity.current > 0 && now - lastActivity.current < idleLimit;
       if (lastActivity.current > 0 && !active) {
-        logoutRef.current?.();
+        logoutRef.current?.("La sesión se cerró por inactividad.");
         return;
       }
       const expired = exp <= now;
       if (expired && (!active || now - exp >= grace)) {
-        logoutRef.current?.();
+        logoutRef.current?.("La sesión venció. Iniciá sesión de nuevo.");
         return;
       }
       if (!active || exp - now > renewWithin) return;
@@ -145,9 +151,9 @@ export default function AuthProvider({ children }) {
       try {
         const data = await refreshSession();
         if (data?.access_token) loginRef.current?.(data.access_token);
-        else if (Date.now() >= exp) logoutRef.current?.();
+        else if (Date.now() >= exp) logoutRef.current?.("La sesión venció. Iniciá sesión de nuevo.");
       } catch {
-        if (Date.now() >= exp) logoutRef.current?.();
+        if (Date.now() >= exp) logoutRef.current?.("La sesión venció. Iniciá sesión de nuevo.");
       } finally {
         refreshing.current = false;
       }
@@ -156,7 +162,7 @@ export default function AuthProvider({ children }) {
     const mark = () => {
       const now = Date.now();
       if (lastActivity.current > 0 && now - lastActivity.current >= idleLimit) {
-        logoutRef.current?.();
+        logoutRef.current?.("La sesión se cerró por inactividad.");
         return;
       }
       lastActivity.current = now;

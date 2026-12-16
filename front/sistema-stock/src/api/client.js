@@ -1,9 +1,50 @@
 import { noteActivity } from "../sessionActivity";
 
+const SESSION_MSG_KEY = "authSessionMessage";
+
 let unauthorizedHandler = null;
 
 export function setUnauthorizedHandler(handler) {
   unauthorizedHandler = typeof handler === "function" ? handler : null;
+}
+
+export function takeSessionMessage() {
+  try {
+    const message = sessionStorage.getItem(SESSION_MSG_KEY) || "";
+    if (message) sessionStorage.removeItem(SESSION_MSG_KEY);
+    return message;
+  } catch {
+    return "";
+  }
+}
+
+export function rememberSessionMessage(message) {
+  try {
+    if (message) sessionStorage.setItem(SESSION_MSG_KEY, message);
+    else sessionStorage.removeItem(SESSION_MSG_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Base del API: evita un VITE_API_URL=localhost quemado cuando el sitio se sirve en el dominio público. */
+export function apiBase() {
+  const configured = String(import.meta.env.VITE_API_URL || "/api").trim().replace(/\/$/, "");
+  if (!configured || configured === "/api") return "/api";
+  if (typeof window === "undefined") return configured;
+  try {
+    const absolute = new URL(configured, window.location.origin);
+    const localHost = absolute.hostname === "localhost" || absolute.hostname === "127.0.0.1";
+    const pageLocal =
+      window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+    if (localHost && !pageLocal) return "/api";
+    if (absolute.origin === window.location.origin) {
+      return `${absolute.pathname}`.replace(/\/$/, "") || "/api";
+    }
+    return configured;
+  } catch {
+    return configured.startsWith("/") ? configured : "/api";
+  }
 }
 
 function formatDetail(detail) {
@@ -26,7 +67,7 @@ function formatDetail(detail) {
 
 export async function apiFetch(endpoint, options = {}) {
   const token = localStorage.getItem("authToken");
-  const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+  const base = apiBase();
   let url = `${base}${endpoint}`;
 
   if (options.params) {
@@ -50,14 +91,26 @@ export async function apiFetch(endpoint, options = {}) {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(url, {
-    method: options.method || "GET",
-    headers,
-    body: options.body,
-  });
+  let response;
+  try {
+    response = await fetch(url, {
+      method: options.method || "GET",
+      headers,
+      body: options.body,
+    });
+  } catch (err) {
+    const error = new Error(
+      err?.message?.includes("Failed to fetch")
+        ? "No se pudo hablar con el servidor. Si entrás por HTTPS con puerto raro, el navegador puede estar yendo al 443 por HTTP/3."
+        : (err?.message || "No se pudo hablar con el servidor"),
+    );
+    error.status = 0;
+    throw error;
+  }
 
   const isLogin = endpoint === "/login" || endpoint.startsWith("/login?");
-  if (response.status === 401 && !isLogin) {
+  if (response.status === 401 && !isLogin && token) {
+    rememberSessionMessage("La sesión se cerró (el servidor rechazó el token). Probá de nuevo; si sigue, usá la URL por IP o arreglá el puerto HTTPS en Caddy.");
     unauthorizedHandler?.();
   }
 

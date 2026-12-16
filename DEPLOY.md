@@ -191,10 +191,40 @@ En el Caddyfile del portfolio, `directorioconkreto` tiene que seguir apuntando a
 
 1. Abrí en el navegador:  
    https://conkreto-gestiondeposito.duckdns.org  
-   (o con `:10443` si ese es el mapeo).
+   (o con `:10443` / `:10053` si ese es el mapeo).
 2. Tiene que cargar el sitio (candado HTTPS OK).
 3. Login con el mail/password del `.env` (`ADMIN_USER_*`) la primera vez; después el user ya está en la DB.
 4. Si la página abre pero el login o las listas fallan → casi seguro **CORS** (`ALLOWED_ORIGINS`, punto 4).
+
+### Login que entra y te devuelve al login (HTTPS con puerto)
+
+Si `http://IP:10052` anda y `https://dominio:10053` te rebotó al login sin mensaje, mirá la respuesta HTTPS:
+
+```bash
+curl -sI https://conkreto-gestiondeposito.duckdns.org:10053/ | findstr /i Alt-Svc
+```
+
+Si aparece `Alt-Svc: h3=":443"`, Caddy le dice al Chrome que siga por **HTTP/3 en el puerto 443**. Ese 443 público suele ser **otro sitio** del VPS, no el depósito → las llamadas autenticadas fallan y el front te manda al login.
+
+**Arreglo en el Caddy compartido del VPS** (elegí uno):
+
+1. Preferible: publicar este sitio en **443** con el dominio (sin puerto raro en la URL), o
+2. Desactivar HTTP/3 en ese Caddy para que no anuncie `:443`:
+
+```caddy
+{
+	acme_dns duckdns {env.DUCKDNS_TOKEN}
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
+```
+
+Después: reiniciar Caddy y en el navegador borrá datos del sitio (o probá ventana privada) porque el `Alt-Svc` queda cacheado días.
+
+También: `ALLOWED_ORIGINS` tiene que incluir la URL **con el puerto** si no es 443, por ejemplo  
+`https://conkreto-gestiondeposito.duckdns.org:10053`.
 
 ---
 

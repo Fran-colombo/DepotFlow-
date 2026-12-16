@@ -24,6 +24,7 @@ class ItemCreateDTO(ItemBaseDTO):
     stock_entry: Optional[str] = "ingreso"
     entry_note: Optional[str] = None
     entry_person: Optional[str] = None
+    occurredAt: Optional[str] = None
 
 class ExtraDatoDTO(BaseModel):
     etiqueta: str = ""
@@ -68,6 +69,7 @@ class ItemUpdateDTO(BaseModel):
     stock_entry: Optional[str] = "ingreso"
     entry_note: Optional[str] = None
     entry_person: Optional[str] = None
+    occurredAt: Optional[str] = None
 
 class MoveItemDTO(BaseModel):
     item_id: int

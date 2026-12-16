@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { login } from '../api/auth';
+import { takeSessionMessage } from '../api/client';
 import useAuth from '../hooks/useAuth';
 import logoConkreto from '../assets/logo-conkreto.png';
 import loginBg from '../assets/login-bg.png';
@@ -15,6 +16,11 @@ function LoginPage() {
   const [loading, setLoading] = useState(false);
   const { login: authLogin, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const message = takeSessionMessage();
+    if (message) setError(message);
+  }, []);
 
   if (isAuthenticated) {
     return <Navigate to="/" replace />;
@@ -38,12 +44,13 @@ function LoginPage() {
     setError('');
 
     try {
+      takeSessionMessage();
       const { access_token } = await login({
         ...formData,
         username: formData.username.trim().toLowerCase(),
       });
       authLogin(access_token);
-      navigate('/');
+      navigate('/', { replace: true });
     } catch (err) {
       const message = err.message || 'Error de autenticación';
       setError(typeof message === 'string' ? message : JSON.stringify(message));

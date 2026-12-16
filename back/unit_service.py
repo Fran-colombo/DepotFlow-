@@ -600,10 +600,10 @@ def set_inner_contents(db: Session, item: models.Item, contents) -> tuple[int, d
         )
         if not unit:
             raise ItemServiceError("La pieza no pertenece a esta subcategoría")
-        if unit.status == STATUS_CONSUMIDA:
-            raise ItemServiceError(f"El código {unit.code} ya está usado")
         if row.quantity < 0:
             raise ItemServiceError("La cantidad no puede ser negativa")
+        if unit.status == STATUS_CONSUMIDA and int(row.quantity) <= 0:
+            raise ItemServiceError(f"El código {unit.code} ya está usado")
         previous = int(unit.quantity or 0)
         next_qty = int(row.quantity)
         unit.quantity = next_qty
@@ -618,7 +618,7 @@ def set_inner_contents(db: Session, item: models.Item, contents) -> tuple[int, d
         if unit.quantity == 0 and outside > 0:
             unit.status = STATUS_RETIRADA
             unit.consumed_at = None
-        elif unit.quantity > 0 and unit.status == STATUS_RETIRADA:
+        elif unit.quantity > 0 and unit.status in (STATUS_RETIRADA, STATUS_CONSUMIDA):
             unit.status = STATUS_EN_STOCK
             unit.consumed_at = None
         align_depot_zones(db, unit, item)

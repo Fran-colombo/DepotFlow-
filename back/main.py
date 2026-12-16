@@ -23,7 +23,7 @@ import pytz
 from dtos.itemResponseDTO import ItemResponseDTO
 from dtos.deleteItemDTO import DeleteItemDTO, ResponseFakeDeleteDTO
 import dtos.itemToCreateDTO as itemDTO
-from historial import router, split_grouped_returns
+from historial import router, split_grouped_returns, _occurred_at
 from auth import (
     get_current_user,
     get_user_name_by_id,
@@ -483,6 +483,7 @@ def _record_stock_entry(
     entry_note: Optional[str],
     entry_person: Optional[str],
     commit: bool = True,
+    occurred_at=None,
 ):
     if quantity is None or int(quantity) <= 0:
         return None
@@ -496,6 +497,7 @@ def _record_stock_entry(
         _item_shed_place(item),
         note=entry_note,
         hide_from_historial=(mode == "ajuste"),
+        occurred_at=occurred_at,
         commit=commit,
     )
 
@@ -531,6 +533,7 @@ def createItem(
                 item.stock_entry,
                 item.entry_note,
                 item.entry_person,
+                occurred_at=_occurred_at(getattr(item, "occurredAt", None)),
             )
         return {
             "id": created.id,
@@ -731,6 +734,7 @@ def update_item_by_id(
                     item_update.entry_note,
                     item_update.entry_person,
                     commit=False,
+                    occurred_at=_occurred_at(getattr(item_update, "occurredAt", None)),
                 )
                 if history is not None and added_by_unit:
                     units = (
@@ -835,6 +839,7 @@ def update_item_by_id(
                 item_update.stock_entry,
                 item_update.entry_note,
                 item_update.entry_person,
+                occurred_at=_occurred_at(getattr(item_update, "occurredAt", None)),
             )
     except ItemServiceError as e:
         db.rollback()
