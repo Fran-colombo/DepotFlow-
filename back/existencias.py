@@ -352,7 +352,7 @@ def build_existencias_pdf(kind: str, place: str, rows) -> BytesIO:
     line_step = 0.38 * cm
     if kind == "obra":
         columns = [1.4 * cm, 3.4 * cm, table_w - 11.6 * cm, 2.2 * cm, 4.6 * cm]
-        headers = ["", "Código", "Descripción", "Cantidad", "Quién lo tiene"]
+        headers = ["", "Código", "Descripción", "Cantidad", "Quién lo registró"]
     else:
         columns = [1.4 * cm, 3.4 * cm, table_w - 10.4 * cm, 2.2 * cm, 3.4 * cm]
         headers = ["", "Código", "Descripción", "Cantidad", "Zona"]

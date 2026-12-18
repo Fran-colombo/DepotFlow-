@@ -35,7 +35,7 @@ import ObraPicker from "./ObraPicker";
 import PersonPicker from "./PersonPicker";
 import CodePreview from "./CodePreview";
 import { cleanPrefix, prefixProblem, useCodePreview } from "./pieceCodes";
-import IdentidadHerramienta, { identidadCompleta, identidadPayload, pideFicha } from "./IdentidadHerramienta";
+import IdentidadHerramienta, { identidadCompleta, identidadFaltaMensaje, identidadPayload, pideFicha } from "./IdentidadHerramienta";
 import TrasladoModal from "./TrasladoModal";
 import NoVolvioModal from "./NoVolvioModal";
 import ActionMenu from "./ActionMenu";
@@ -367,12 +367,22 @@ const PieceCard = ({
 
   const saveProfile = async () => {
     if (!draftName.trim()) {
-      setLocalError("El nombre de la pieza es obligatorio");
+      onFeedback?.({ type: "error", message: "El nombre de la pieza es obligatorio" });
       return;
     }
     const fichaPieza = pideFicha(item);
-    if (fichaPieza && !identidadCompleta({ name: draftName, marca: draftMarca, codigo: draftCodigo, extras: draftExtras, identity_status: draftIdentityStatus })) {
-      setLocalError("Cada pieza necesita el nombre, la marca y el código del fabricante");
+    const draftIdentity = {
+      name: draftName,
+      marca: draftMarca,
+      codigo: draftCodigo,
+      extras: draftExtras,
+      identity_status: draftIdentityStatus,
+    };
+    if (fichaPieza && !identidadCompleta(draftIdentity)) {
+      onFeedback?.({
+        type: "error",
+        message: identidadFaltaMensaje(draftIdentity) || "Completá la identidad de la pieza",
+      });
       return;
     }
     const closing = Boolean(unit.is_broken) && !draftBroken;
@@ -1552,16 +1562,26 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
     if (!item?.id) return;
     const problem = prefixProblem(piecePrefixChoice);
     if (problem) {
-      setError(problem);
+      setFeedback({ type: "error", message: problem });
       return;
     }
     if (!pieceName.trim()) {
-      setError("El nombre de la pieza es obligatorio");
+      setFeedback({ type: "error", message: "El nombre de la pieza es obligatorio" });
       return;
     }
     const fichaPieza = pideFicha(item);
-    if (fichaPieza && !identidadCompleta({ name: pieceName, marca: pieceMarca, codigo: pieceCodigo, extras: pieceExtras, identity_status: pieceIdentityStatus })) {
-      setError("Cada pieza necesita el nombre, la marca y el código del fabricante");
+    const pieceIdentity = {
+      name: pieceName,
+      marca: pieceMarca,
+      codigo: pieceCodigo,
+      extras: pieceExtras,
+      identity_status: pieceIdentityStatus,
+    };
+    if (fichaPieza && !identidadCompleta(pieceIdentity)) {
+      setFeedback({
+        type: "error",
+        message: identidadFaltaMensaje(pieceIdentity) || "Completá la identidad de la pieza",
+      });
       return;
     }
     const inside = parseInt(pieceInside, 10);
@@ -2494,7 +2514,7 @@ const ItemDetailModal = ({ item, isOpen, onClose, onChanged, focusCode = "", onA
                         <button
                           type="button"
                           className="btn btn-primary"
-                          disabled={busy || Boolean(prefixProblem(piecePrefixChoice)) || !pieceName.trim() || (pideFicha(item) && !identidadCompleta({ name: pieceName, marca: pieceMarca, codigo: pieceCodigo, extras: pieceExtras, identity_status: pieceIdentityStatus })) || (innerQuantity && !(parseInt(pieceInside, 10) >= 1))}
+                          disabled={busy || Boolean(prefixProblem(piecePrefixChoice)) || !pieceName.trim() || (innerQuantity && !(parseInt(pieceInside, 10) >= 1))}
                           onClick={savePiece}
                         >
                           Agregar

@@ -43,7 +43,17 @@ export function identidadCompleta(row) {
   if (identityStatusOf(row) === "sin_identificar") {
     return hasClues(row?.extras);
   }
-  return Boolean(String(row?.marca || "").trim() && String(row?.codigo || "").trim());
+  return true;
+}
+
+export function identidadFaltaMensaje(row) {
+  if (!String(row?.name || "").trim()) {
+    return "El nombre de la pieza es obligatorio";
+  }
+  if (identityStatusOf(row) === "sin_identificar" && !hasClues(row?.extras)) {
+    return "Si la etiqueta no se lee, anotá al menos el tipo aparente, las medidas o una pista";
+  }
+  return "";
 }
 
 export function identidadPayload(row) {
@@ -167,7 +177,7 @@ export default function IdentidadHerramienta({ name, marca, codigo, extras, iden
         <>
           <div className="row g-2">
             <div className="col-6">
-              <label className="form-label mb-1">Marca</label>
+              <label className="form-label mb-1">Marca (opcional)</label>
               <input
                 className="form-control"
                 value={marca || ""}
@@ -176,7 +186,7 @@ export default function IdentidadHerramienta({ name, marca, codigo, extras, iden
               />
             </div>
             <div className="col-6">
-              <label className="form-label mb-1">Código</label>
+              <label className="form-label mb-1">Código (opcional)</label>
               <input
                 className="form-control"
                 value={codigo || ""}
@@ -185,7 +195,9 @@ export default function IdentidadHerramienta({ name, marca, codigo, extras, iden
               />
             </div>
           </div>
-          <div className="form-text">La marca y el código son los de la ficha del fabricante.</div>
+          <div className="form-text">
+            Marca y código del fabricante, si los tenés. No son obligatorios para cargar la pieza.
+          </div>
         </>
       )}
       {rows.filter((row) => !["tipo_aparente", "medidas", "pistas"].includes(normalize(row.etiqueta))).map((row, index) => {

@@ -6,6 +6,7 @@ import { getCategories } from "../api/categories";
 import { getObras } from "../api/obras";
 import { getSheds } from "../api/sheds";
 import ItemDetailModal from "../components/ItemDetailModal";
+import { pideFicha } from "../components/IdentidadHerramienta";
 import ObraPicker from "../components/ObraPicker";
 import PersonPicker from "../components/PersonPicker";
 import { useConfirm } from "../components/ConfirmModal";
@@ -1160,7 +1161,7 @@ const Piezas = () => {
                     )}
                     {piece.is_broken && <div className="small text-danger">Rota</div>}
                     {!quantityOnly && !piece.labeled && <div className="small">Sin etiqueta</div>}
-                    {!quantityOnly && piece.identity_pending && (
+                    {!quantityOnly && piece.identity_pending && pideFicha(piece) && (
                       <div className="small text-warning-emphasis">Identidad pendiente</div>
                     )}
                     <div className="app-muted small">{piece.place}</div>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { addPiece, createItem, updateItem, updateItemCounting, updateItemProfile, getItems, getItemById, getItemUnits, suggestPrefix, retirarItem } from "../api/items";
-import IdentidadHerramienta, { identidadCompleta, identidadPayload, pideFicha } from "./IdentidadHerramienta";
+import IdentidadHerramienta, { identidadCompleta, identidadFaltaMensaje, identidadPayload, pideFicha } from "./IdentidadHerramienta";
 import { getCategories } from "../api/categories";
 import { getObras } from "../api/obras";
 import ObraPicker from "./ObraPicker";
@@ -521,11 +521,14 @@ const UpdateItemModal = ({
         || JSON.stringify(piece.extras || []) !== JSON.stringify(before.extras || []);
       if (next === previous && !identityChanged) continue;
       if (!next) {
-        setError("El nombre de la pieza es obligatorio");
+        setFeedback({ type: "error", message: "El nombre de la pieza es obligatorio" });
         return null;
       }
       if (fichaActual && !identidadCompleta(piece)) {
-        setError("Cada pieza necesita el nombre, la marca y el código del fabricante");
+        setFeedback({
+          type: "error",
+          message: identidadFaltaMensaje(piece) || "Completá la identidad de la pieza",
+        });
         return null;
       }
       renames.push({
@@ -570,7 +573,9 @@ const UpdateItemModal = ({
       });
       refreshItems?.();
     } catch (err) {
-      setError(err.message || "No se pudieron guardar los nombres");
+      const message = err.message || "No se pudieron guardar los nombres";
+      setFeedback({ type: "error", message });
+      setError(message);
     } finally {
       setIsLoading(false);
     }
@@ -698,8 +703,18 @@ const UpdateItemModal = ({
             setIsLoading(false);
             return;
           }
-          if (pideFicha(createdSub) && !identidadCompleta({ name: pieceName, marca: pieceMarca, codigo: pieceCodigo, extras: pieceExtras, identity_status: pieceIdentityStatus })) {
-            setError("Cada pieza necesita el nombre, la marca y el código del fabricante");
+          const pieceIdentity = {
+            name: pieceName,
+            marca: pieceMarca,
+            codigo: pieceCodigo,
+            extras: pieceExtras,
+            identity_status: pieceIdentityStatus,
+          };
+          if (pideFicha(createdSub) && !identidadCompleta(pieceIdentity)) {
+            setFeedback({
+              type: "error",
+              message: identidadFaltaMensaje(pieceIdentity) || "Completá la identidad de la pieza",
+            });
             setIsLoading(false);
             return;
           }
@@ -848,10 +863,15 @@ const UpdateItemModal = ({
         }
         if (updateTracksUnits && action === "add") {
           const typeProblem = newPieces.map((piece) => prefixProblem(piece.prefix)).find(Boolean);
-          if (newPieces.length !== quantity || typeProblem || newPieces.some((piece) => !piece.name.trim()) || (fichaActual && newPieces.some((piece) => !identidadCompleta(piece)))) {
-            setError(typeProblem || (fichaActual
-              ? "Cada pieza necesita el tipo, el nombre, la marca y el código del fabricante"
-              : "Cada pieza nueva necesita un tipo y un nombre"));
+          const incompleteIdentity = fichaActual
+            ? newPieces.find((piece) => !identidadCompleta(piece))
+            : null;
+          if (newPieces.length !== quantity || typeProblem || newPieces.some((piece) => !piece.name.trim()) || incompleteIdentity) {
+            const message = typeProblem
+              || (incompleteIdentity ? (identidadFaltaMensaje(incompleteIdentity) || "Completá la identidad de la pieza") : "")
+              || (newPieces.some((piece) => !piece.name.trim()) ? "El nombre de la pieza es obligatorio" : "")
+              || "Cada pieza nueva necesita un tipo y un nombre";
+            setFeedback({ type: "error", message });
             setIsLoading(false);
             return;
           }
@@ -903,7 +923,9 @@ const UpdateItemModal = ({
       }
       onClose();
     } catch (err) {
-      setError(err.message || "Error al procesar la operación");
+      const message = err.message || "Error al procesar la operación";
+      setFeedback({ type: "error", message });
+      setError(message);
     } finally {
       setIsLoading(false);
     }
@@ -1948,9 +1970,7 @@ const UpdateItemModal = ({
                       ))}
                       <div className="form-text">
                         En tipo poné solo lo que distingue a la pieza, por ejemplo AM-B. El año y el número se ponen solos.
-                        {fichaActual
-                          ? " El nombre, la marca y el código del fabricante son obligatorios."
-                          : " El nombre es obligatorio."}
+                        El nombre es obligatorio. Marca y código del fabricante son opcionales.
                       </div>
                     </div>
                   )}
@@ -2172,6 +2192,7 @@ const UpdateItemModal = ({
       type={feedback?.type}
       message={feedback?.message}
       onClose={() => setFeedback(null)}
+      zIndex={1100}
     />
     </>
   );

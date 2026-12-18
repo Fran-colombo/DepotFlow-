@@ -392,7 +392,7 @@ const Existencias = () => {
                   <th>Código</th>
                   <th>Descripción</th>
                   <th>Cantidad</th>
-                  {kind === "obra" ? <th>Quién lo tiene</th> : <th>Zona</th>}
+                  {kind === "obra" ? <th>Quién lo registró</th> : <th>Zona</th>}
                 </tr>
               </thead>
               <tbody>

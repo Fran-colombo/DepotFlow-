@@ -63,6 +63,7 @@ from ficha_identidad import (
     exigir_identidad,
     guardar_identidad,
     identity_pending,
+    category_names_que_piden_ficha,
     leer_extras,
 )
 from item_categories import category_is_consumable, category_is_repairable, category_units_by_name, normalize_lookup, seed_categories
@@ -1135,16 +1136,20 @@ def _pieces_query(db, broken, without_image, situation, obra, category, shed_id,
     if unlabeled:
         query = query.filter(models.ItemUnit.labeled.is_(False))
     if identity_pending_only:
-        query = query.filter(
-            or_(
-                models.ItemUnit.identity_status == IDENTITY_SIN_IDENTIFICAR,
-                and_(
-                    or_(models.ItemUnit.identity_status.is_(None), models.ItemUnit.identity_status == ""),
-                    or_(models.ItemUnit.marca.is_(None), models.ItemUnit.marca == ""),
-                    or_(models.ItemUnit.codigo_fabricante.is_(None), models.ItemUnit.codigo_fabricante == ""),
+        ficha_cats = category_names_que_piden_ficha(db)
+        if not ficha_cats:
+            query = query.filter(models.Item.id == -1)
+        else:
+            query = query.filter(
+                models.Item.category.in_(ficha_cats),
+                or_(
+                    models.ItemUnit.identity_status == IDENTITY_SIN_IDENTIFICAR,
+                    and_(
+                        or_(models.ItemUnit.identity_status.is_(None), models.ItemUnit.identity_status == ""),
+                        or_(models.ItemUnit.marca.is_(None), models.ItemUnit.marca == ""),
+                    ),
                 ),
             )
-        )
     return _apply_piece_family(query, db, family)
 
 
@@ -1275,7 +1280,7 @@ def _quantity_item_rows(db, text, situation, obra, category, shed_id, broken, wi
     return [item for _rank, item in scored]
 
 
-def _serialize_piece_unit(unit, item, places, photo_count, reserved=0, repairable_keys=None):
+def _serialize_piece_unit(unit, item, places, photo_count, reserved=0, repairable_keys=None, db=None):
     inside = int(unit.quantity or 0) if item.inner_quantity else 1
     held = int(reserved or 0)
     repairable = normalize_lookup(item.category or "") in (repairable_keys or set())
@@ -1292,7 +1297,7 @@ def _serialize_piece_unit(unit, item, places, photo_count, reserved=0, repairabl
         "is_broken": bool(unit.is_broken),
         "labeled": bool(unit.labeled),
         "identity_status": unit.identity_status or "",
-        "identity_pending": identity_pending(unit),
+        "identity_pending": identity_pending(unit, db=db, category=item.category),
         "marca": unit.marca or "",
         "codigo_fabricante": unit.codigo_fabricante or "",
         "has_image": bool(unit.image_filename),
@@ -1302,6 +1307,7 @@ def _serialize_piece_unit(unit, item, places, photo_count, reserved=0, repairabl
         "item_name": item.name,
         "category": item.category,
         "is_repairable": repairable,
+        "is_consumable": category_is_consumable(db, item.category) if db is not None else False,
     }
 
 
@@ -1410,6 +1416,7 @@ def list_pieces(
             counts.get(unit.id, 1 if unit.image_filename else 0),
             reserved_units.get(unit.id, 0),
             repairable_keys,
+            db=db,
         ))
     total_pages = ceil(total_records / size) if size else 0
     return {
@@ -1888,7 +1895,7 @@ def list_item_units(
             "marca": unit.marca or "",
             "codigo_fabricante": unit.codigo_fabricante or "",
             "identity_status": unit.identity_status or "",
-            "identity_pending": identity_pending(unit),
+            "identity_pending": identity_pending(unit, db=db, category=item.category),
             "datos_extra": leer_extras(unit.datos_extra),
             "needs": break_hints.get(unit.id, {}).get("needs", []),
             "spare_hints": break_hints.get(unit.id, {}).get("spare_hints", []),
@@ -1987,7 +1994,7 @@ class PieceUpdateBody(BaseModel):
     extras: Optional[list[ExtraDatoBody]] = None
 
 
-def _piece_response(unit) -> dict:
+def _piece_response(unit, db=None, category=None) -> dict:
     return {
         "id": unit.id,
         "code": unit.code,
@@ -2002,7 +2009,7 @@ def _piece_response(unit) -> dict:
         "marca": unit.marca or "",
         "codigo_fabricante": unit.codigo_fabricante or "",
         "identity_status": unit.identity_status or "",
-        "identity_pending": identity_pending(unit),
+        "identity_pending": identity_pending(unit, db=db, category=category),
         "datos_extra": leer_extras(unit.datos_extra),
     }
 
@@ -2045,7 +2052,7 @@ def create_piece(
     except ItemServiceError as e:
         db.rollback()
         raise HTTPException(status_code=e.status_code, detail=e.message)
-    return _piece_response(unit)
+    return _piece_response(unit, db=db, category=item.category)
 
 
 @app.post("/items/{item_id}/units/{unit_id}/subcategory")
@@ -2074,7 +2081,7 @@ def move_piece_subcategory(
         raise HTTPException(status_code=e.status_code, detail=e.message)
     remaining = db.query(models.ItemUnit).filter(models.ItemUnit.item_id == source.id).count()
     return {
-        "unit": _piece_response(unit),
+        "unit": _piece_response(unit, db=db, category=target.category),
         "target_name": target.name,
         "source_empty": remaining == 0,
     }
@@ -2229,7 +2236,12 @@ def update_piece(
     except ItemServiceError as e:
         db.rollback()
         raise HTTPException(status_code=e.status_code, detail=e.message)
-    payload = _piece_response(unit)
+    item_for_pending = db.query(models.Item).filter(models.Item.id == unit.item_id).first()
+    payload = _piece_response(
+        unit,
+        db=db,
+        category=item_for_pending.category if item_for_pending else None,
+    )
     payload["modelo"] = saved_model
     payload["needs"] = need_payload
     payload["spare_hints"] = hints

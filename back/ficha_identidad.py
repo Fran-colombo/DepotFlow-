@@ -75,15 +75,23 @@ def clue_map(extras) -> dict:
     return out
 
 
-def identity_pending(unit) -> bool:
+def identity_pending(unit, db=None, category=None) -> bool:
+    """Solo tiene sentido en categorías que piden ficha (herramientas/máquinas)."""
+    if db is not None and category is not None and not pide_ficha(db, category):
+        return False
     status = str(getattr(unit, "identity_status", None) or "").strip().lower()
     if status == IDENTITY_SIN_IDENTIFICAR:
         return True
     if status == IDENTITY_IDENTIFICADA:
         return False
     marca = str(getattr(unit, "marca", None) or "").strip()
-    codigo = str(getattr(unit, "codigo_fabricante", None) or "").strip()
-    return not (marca and codigo)
+    return not marca
+
+
+def category_names_que_piden_ficha(db) -> set:
+    from models import Category
+
+    return {row.name for row in db.query(Category).all() if pide_ficha(db, row.name)}
 
 
 def exigir_identidad(db, item, marca, codigo, identity_status=None, extras=None) -> None:
@@ -97,9 +105,6 @@ def exigir_identidad(db, item, marca, codigo, identity_status=None, extras=None)
             raise ItemServiceError(
                 "Si la etiqueta no se lee, anotá al menos el tipo aparente, las medidas o una pista"
             )
-        return
-    if not str(marca or "").strip() or not str(codigo or "").strip():
-        raise ItemServiceError("Cada pieza necesita el nombre, la marca y el código del fabricante")
 
 
 def guardar_identidad(unit, marca, codigo, extras, identity_status=None) -> None:
